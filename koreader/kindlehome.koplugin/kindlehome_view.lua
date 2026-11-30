@@ -204,6 +204,7 @@ function HomeView:init()
     }
     self:updateStatus()
     self:scheduleClock()
+    self:scheduleWifi()
 end
 
 function HomeView:computeLayout()
@@ -535,7 +536,8 @@ function HomeView:paintStatus(bb)
     local ps = self:paintText(bb, pct .. "%", f, bx - s(6), 0, { right = true, center_h = L.status_h })
     -- wifi
     local ww, wh = s(22), s(18)
-    self:icon(self.wifi_on and "wifi.svg" or "wifi_off.svg", ww, wh)
+    local ws = self.wifi_state
+    self:icon(ws == "off" and "wifi_off.svg" or ("wifi_" .. (tonumber(ws) or 0) .. ".svg"), ww, wh)
         :paintTo(bb, bx - s(6) - ps.w - s(12) - ww, math.floor((L.status_h - wh) / 2))
 end
 
@@ -1329,11 +1331,63 @@ end
 ---------------------------------------------------------------------------------------------
 -- Status bar clock / battery / wifi
 
+-- Wi-Fi state for the status bar: "off", or 0..3 bars (0 = on but not connected). On a Kindle this asks wifid
+-- directly (enable, cmState, signalStrength "n/5"); elsewhere it falls back to KOReader's NetworkMgr.
+local lipc_h
+local function wifiState()
+    if Device:isKindle() then
+        if lipc_h == nil then
+            lipc_h = false
+            for _, mod in ipairs{ "libopenlipclua", "liblipclua" } do   -- KOReader ships one or the other
+                local ok, lipc = pcall(require, mod)
+                if ok and lipc then
+                    local ok2, h = pcall(function()
+                        if lipc.init then return lipc.init("com.github.koreader.kindlehome") end
+                        return lipc.open_no_name()
+                    end)
+                    if ok2 and h then lipc_h = h; break end
+                end
+            end
+        end
+        if lipc_h then
+            local ok_en, en = pcall(lipc_h.get_int_property, lipc_h, "com.lab126.wifid", "enable")
+            if ok_en and en == 0 then return "off" end
+            local ok_st, st = pcall(lipc_h.get_string_property, lipc_h, "com.lab126.wifid", "cmState")
+            if ok_st and st then
+                if st ~= "CONNECTED" then return 0 end
+                local _, ss = pcall(lipc_h.get_string_property, lipc_h, "com.lab126.wifid", "signalStrength")
+                local n, m = tostring(ss or ""):match("(%d+)/(%d+)")
+                n, m = tonumber(n), tonumber(m)
+                if n and m and m > 0 then return math.max(1, math.min(3, math.ceil(n * 3 / m))) end
+                return 3
+            end
+        end
+    end
+    local ok, NetworkMgr = pcall(require, "ui/network/manager")
+    if not ok then return "off" end
+    local ok_c, conn = pcall(NetworkMgr.isConnected, NetworkMgr)
+    if ok_c and conn then return 3 end
+    local ok_on, on = pcall(NetworkMgr.isWifiOn, NetworkMgr)
+    return (ok_on and on) and 0 or "off"
+end
+
 function HomeView:updateStatus()
     local ok, cap = pcall(function() return Device:getPowerDevice():getCapacity() end)
     self.batt = ok and tonumber(cap) or self.batt or 0
-    local ok2, wifi = pcall(function() return require("ui/network/manager"):isWifiOn() end)
-    self.wifi_on = ok2 and wifi and true or false
+    self.wifi_state = wifiState()
+end
+
+-- checks Wi-Fi every 15 s while the home screen is up; repaints the status bar only when it changed (e-ink)
+function HomeView:scheduleWifi()
+    if not self._wifi_task then
+        self._wifi_task = function()
+            if self.closed then return end
+            if wifiState() ~= self.wifi_state then self:refreshStatus() end
+            UIManager:scheduleIn(15, self._wifi_task)
+        end
+    end
+    UIManager:unschedule(self._wifi_task)
+    UIManager:scheduleIn(15, self._wifi_task)
 end
 
 function HomeView:refreshStatus()
@@ -1359,6 +1413,7 @@ function HomeView:onResume()
     if self.closed then return end
     self:refreshStatus()
     self:scheduleClock()
+    self:scheduleWifi()
 end
 
 function HomeView:onNetworkConnected() if not self.closed then self:refreshStatus() end end
@@ -1370,6 +1425,7 @@ function HomeView:onNetworkDisconnected() if not self.closed then self:refreshSt
 function HomeView:detach()
     self.closed = true
     if self._clock_task then UIManager:unschedule(self._clock_task) end
+    if self._wifi_task then UIManager:unschedule(self._wifi_task) end
     if self._poll_task then UIManager:unschedule(self._poll_task) end
     if self._retry_task then UIManager:unschedule(self._retry_task) end
     if self._index_soon then UIManager:unschedule(self._index_soon) end
