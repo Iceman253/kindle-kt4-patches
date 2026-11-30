@@ -37,6 +37,9 @@ var KEYS = ["home", "bar", "library", "store", "metrics", "framework", "trim", "
             "koplugin", "konight", "koboot"];
 var RECOMMENDED = { home: "y", bar: "y", library: "y", store: "y", metrics: "y", goodreads: "y", audible: "y",
                     konight: "y" };
+/* stock answers: what "Undo everything" picks (every change back to stock, Goodreads and Audible allowed) */
+var STOCK = { home: "n", metrics: "n", framework: "n", trim: "n", goodreads: "y", audible: "y", dark: "n",
+              koplugin: "n", konight: "n", koboot: "n" };
 var PAGES = ["about", "home", "privacy", "services", "koreader", "build"];
 
 var cur = null, want = {}, page = 0;
@@ -101,9 +104,17 @@ var CHK = '<span class="chk"></span>';
 /* the chosen button is always white on the screen: dark mode inverts the whole screen, so the colours swap then */
 var LEGEND = '<p class="legend">Your choice is the <span class="key">' + CHK + 'white</span> button. Tap the other one to change it.</p>';
 var recPicked = false, beforeRec = null;   // the first page's button: white only after it was tapped
-function isRecommended() {
+/* something from kt4-patches is installed: the first page offers "Undo everything" instead of the recommended picks */
+function patched() {
     if (!cur) return false;
-    for (var k in RECOMMENDED) if (!blocked(k) && shown(k) && want[k] !== RECOMMENDED[k]) return false;
+    for (var k in STOCK) if (cur[k] !== undefined && !blocked(k) && cur[k] !== STOCK[k]) return true;
+    return false;
+}
+function preset() { return patched() ? STOCK : RECOMMENDED; }
+function isRecommended() {   // the picks match the first page's preset
+    if (!cur) return false;
+    var P = preset();
+    for (var k in P) if (!blocked(k) && (shown(k) || P === STOCK) && cur[k] !== undefined && want[k] !== P[k]) return false;
     return true;
 }
 function optHtml(k, sub) {
@@ -132,12 +143,15 @@ function pageHtml(id) {
              "Every pick starts at what is installed now.</p>";
         h += '<p class="small"><b>Written entirely by AI</b> (Claude), and tested on one Kindle 10th gen on 5.18.1.1.1. Use at your own risk. ' +
              "Home-screen patches build on KPP_Patch by Sighery and notmarek. github.com/Iceman253/kindle-kt4-patches</p>";
-        var rec = recPicked && isRecommended();
+        var rec = recPicked && isRecommended(), undo = patched();
         if (!rec) recPicked = false;
-        h += '<button id="recbtn" class="' + (rec ? "sel" : "") + '" onclick="recommended()">' +
-             (rec ? CHK + "Recommended settings picked" : "Pick the recommended settings") + "</button>";
-        if (rec) h += '<p class="small">Tap <b>Next</b> to see each page, or <b>Build</b> to apply. Tap the button again to undo.</p>';
-        else if (isRecommended()) h += '<p class="small">Your picks already match the recommended settings.</p>';
+        if (undo) h += '<p class="small">Changes from KT4 Patches are installed. Change single settings on the next pages, or put everything back:</p>';
+        h += '<button id="recbtn" class="' + (rec ? "sel" : "") + '" onclick="recommended()">' + (rec ? CHK : "") +
+             (undo ? (rec ? "Everything set back to stock" : "Undo everything (back to stock)")
+                   : (rec ? "Recommended settings picked" : "Pick the recommended settings")) + "</button>";
+        if (rec) h += '<p class="small">' + (undo ? "Tap <b>Build</b> to put every change back to stock (the Kindle restarts). " : "Tap <b>Next</b> to see each page, or <b>Build</b> to apply. ") +
+                      "Tap the button again to undo.</p>";
+        else if (!undo && isRecommended()) h += '<p class="small">Your picks already match the recommended settings.</p>';
         if (!cur) h += '<p class="status" id="loading">' + esc(loadingText()) + "</p>";
         return h;
     }
@@ -238,8 +252,9 @@ function recommended() {
     var k;
     if (recPicked && isRecommended() && beforeRec) { want = beforeRec; beforeRec = null; recPicked = false; }   // tap again: undo
     else {
+        var P = preset();
         beforeRec = {}; for (k in want) beforeRec[k] = want[k];
-        for (k in RECOMMENDED) if (!blocked(k)) want[k] = RECOMMENDED[k];
+        for (k in P) if (!blocked(k) && cur[k] !== undefined) want[k] = P[k];
         recPicked = true;
     }
     render();

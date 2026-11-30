@@ -35,7 +35,10 @@ The **KT4 Patches** app lists every change as a Yes / No switch with an explanat
    root; the Universal Hotfix sets this up.)
 4. Each page starts at what is installed now. Your choice is the **white** button with a check mark, in light and
    dark mode. Tap the other one to change it. Then tap **Build**. The Build page always has a Build button: with nothing
-   changed, **Build anyway** re-applies your current settings with the latest version. It shows what will change,
+   changed, **Build anyway** re-applies your current settings with the latest version.
+   The first page has a quick choice: **Pick the recommended settings** on a stock Kindle, or **Undo everything
+   (back to stock)** once something from KT4 Patches is installed. The button turns white when picked; tap it
+   again to go back. It shows what will change,
    then:
    1. gets the latest installer from this repository's latest release (over Wi-Fi; without Wi-Fi it uses the copy
       inside the app),
