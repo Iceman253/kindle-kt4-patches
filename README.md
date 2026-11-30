@@ -104,6 +104,20 @@ Night mode, start-up).
 
 Some changes take effect after a restart; the script offers to restart at the end.
 
+### Automatic repair: web-app functions
+
+This one isn't a question, and on a stock Kindle it does nothing. Some tools that blank Amazon host names also rename
+the Kindle web-app namespace names `http://kindle.amazon.com/apis` and `http://kindle.amazon.com/ns/...` to
+`kindle.xx.invalid`, inside the web-app engine (`mesquite` and three of its libraries) and in the apps' manifests.
+The engine then gives every web app that uses the normal names (KindleForge, the KT4 Patches app, ...) none of its
+`kindle.*` functions. KindleForge shows "JS Not Working!".
+
+If the installer finds these renamed names, it puts them back. It changes only `kindle.xx.invalid/apis` and
+`kindle.xx.invalid/ns/`, which keeps the files the same size. It then switches the renamed manifests in
+`/var/local/mesquite` to match. These names are identifiers that nothing ever connects to, so no traffic changes.
+The originals go to `/var/local/kt4-patches/backup/webapp`. `--status` shows the result on its "Web-app functions"
+line.
+
 ### Framework patch: block list and request log
 
 - `/var/local/kt4-patches/framework/kafnet.block`: URL substrings the framework may not open, one per line.
@@ -147,6 +161,10 @@ All on the maintainer's Kindle 10th generation (2019, KT4), firmware 5.18.1.1.1,
   Goodreads and then allowed it again (backup first, no restart needed), and fell back to its own installer copy
   when there was nothing to download. The server refused requests without the session secret, wrong answers, and
   an attempt to add a shell command.
+
+- **Web-app repair:** on a Kindle whose engine had the renamed names, the repaired engine files matched the stock
+  files byte for byte, except for one name the blanking tool also renamed that the repair leaves alone. KindleForge
+  got its functions back: it listed its packages. A second run changed nothing.
 
 Still being tested:
 - `--remove-all`;

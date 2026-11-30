@@ -13,10 +13,10 @@ cp "$REL" "$OUT/kt4-patches.sh"
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 D=$W/documents/kt4patches; mkdir -p $D/web
 cp "$TOP"/app/web/* $D/web/
-cp "$TOP/app/server/appd.sh" "$TOP/app/server/http.sh" $D/
+cp "$TOP/app/server/appd.sh" $D/appd; cp "$TOP/app/server/http.sh" $D/http   # no .sh: see "KT4 Patches.sh"
 cp "$REL" $D/installer
 cp "$TOP/app/KT4 Patches.sh" "$W/documents/"
-chmod 755 $D/appd.sh $D/http.sh $D/installer "$W/documents/KT4 Patches.sh"
+chmod 755 $D/appd $D/http $D/installer "$W/documents/KT4 Patches.sh"
 rm -f "$OUT/kt4-patches-app-$VERSION.zip"
 (cd $W && zip -qr -X "$OUT/kt4-patches-app-$VERSION.zip" documents)
 echo "built $OUT/kt4-patches-app-$VERSION.zip ($(wc -c < "$OUT/kt4-patches-app-$VERSION.zip") bytes)"

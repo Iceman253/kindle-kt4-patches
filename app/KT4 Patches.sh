@@ -17,9 +17,12 @@ DB=/var/local/appreg.db
 
 [ -d $SRC/web ] || exit 1
 mkdir -p $A || exit 1
-for f in appd.sh http.sh installer; do
-    cp "$SRC/$f" "$A/$f.new" && chmod 755 "$A/$f.new" && mv -f "$A/$f.new" "$A/$f" || exit 1
+# (shipped without ".sh": the Library lists every .sh file under documents/ as an item)
+for f in appd http installer; do
+    d=$f; [ $f = installer ] || d=$f.sh
+    cp "$SRC/$f" "$A/$d.new" && chmod 755 "$A/$d.new" && mv -f "$A/$d.new" "$A/$d" || exit 1
 done
+rm -f "$SRC/appd.sh" "$SRC/http.sh"   # from version 1.0.0 before this fix
 
 # stop a server from an earlier start
 if [ -f $A/server.pid ]; then kill "$(cat $A/server.pid)" 2>/dev/null; rm -f $A/server.pid; fi

@@ -505,6 +505,43 @@ snapshot() {
 }
 
 # ---------------------------------------------------------------------------------------------------------------
+# Web-app repair (automatic, no question). Some tools that blank Amazon host names also rename the web-app
+# namespace names "http://kindle.amazon.com/apis" and ".../ns/..." to "kindle.xx.invalid" inside the web-app
+# engine (mesquite) and its apps' manifests. The engine then gives every app that uses the normal names (KindleForge,
+# KT4 Patches, ...) no kindle.* functions. These names are identifiers: nothing ever connects to them. This puts them
+# back in the engine and switches the renamed manifests to match. A stock Kindle is never changed by it.
+WA_FILES="/usr/bin/mesquite /usr/lib/libmesquiteconfig.so.1.0 /usr/lib/libmesquitecontextState.so.1.0 /usr/lib/libmesquitejscore.so.1.0"
+WA_PAT='kindle\.xx\.invalid/\(apis\|ns/\)'
+webapp_renamed() { for f in $WA_FILES; do [ -f $f ] && grep -q "$WA_PAT" $f && return 0; done; return 1; }
+webapp_manifests() { find /var/local/mesquite -name "config*.xml" 2>/dev/null | while read -r m; do grep -q "$WA_PAT" "$m" && echo "$m"; done; }
+webapp_repair() {
+    [ $MODE = remove ] && return 0   # not a kt4-patches change; leaving it repaired is closer to stock
+    mans=$(webapp_manifests)
+    webapp_renamed || [ -n "$mans" ] || return 0
+    say ""
+    say "== Web apps: the engine's namespace names were renamed (by a host-blanking tool); putting them back"
+    mkdir -p $B/webapp
+    for f in $WA_FILES; do
+        [ -f $f ] && grep -q "$WA_PAT" $f || continue
+        n=$(basename $f)
+        [ -f $B/webapp/$n ] || cp -p $f $B/webapp/$n || die "cannot back up $f"
+        c=$(lua "$P/nsfix.lua" $f $S/$n.new) || die "could not fix $f"
+        [ "$(stat -c %s $S/$n.new)" = "$(stat -c %s $f)" ] || { rm -f $S/$n.new; die "fixed $f has the wrong size"; }
+        put $S/$n.new $f; rm -f $S/$n.new
+        say "   $f: $c names put back (original: $B/webapp/$n)"
+    done
+    webapp_renamed && die "the engine still has renamed names"
+    mans=$(webapp_manifests)
+    if [ -n "$mans" ]; then
+        [ -f $B/webapp/manifests.tar ] || echo "$mans" | tar cf $B/webapp/manifests.tar -T - 2>/dev/null
+        echo "$mans" | while read -r m; do sed -i 's#kindle\.xx\.invalid/\(apis\|ns/\)#kindle.amazon.com/\1#g' "$m"; done
+        say "   $(echo "$mans" | wc -l) app manifests switched to match (originals: $B/webapp/manifests.tar)"
+    fi
+    say "   Web apps opened from now on get their kindle.* functions again."
+    CHANGED=1
+}
+
+# ---------------------------------------------------------------------------------------------------------------
 [ "$(id -u)" = 0 ] || { echo "Run this as root."; exit 1; }
 grep -q "^Kindle 5\.18\.1\.1\.1 " /etc/prettyversion.txt 2>/dev/null || {
     echo "This is made for firmware 5.18.1.1.1 only; this Kindle has: $(cut -d'(' -f1 /etc/prettyversion.txt 2>/dev/null)"
@@ -525,6 +562,7 @@ if [ $MODE = status ]; then
         echo "KOReader Night mode: $( [ -f $KO_NIGHT ] && echo "follows KOReader's own setting" || echo stock)"
         echo "Start-up:           $( [ -f $KOB_CONF ] && echo "straight into KOReader$( [ -f $KOB_FLAG ] || echo " (flag missing: stock this time)")" || echo "stock Kindle interface")"
     fi
+    echo "Web-app functions:  $( webapp_renamed && echo "names renamed by a host-blanking tool (run the installer to repair)" || echo ok)"
     exit 0
 fi
 
@@ -569,6 +607,7 @@ framework_menu
 services_menu
 darkmode_menu
 koreader_menu
+webapp_repair
 rootro
 say ""
 [ $MODE = apply ] && echo "KT4P_RESULT changed=$CHANGED restart=$RESTART"

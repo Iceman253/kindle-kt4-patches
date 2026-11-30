@@ -17,7 +17,7 @@ check "$FW/usr/lib/libmetrics.so.1.0" fab701541ed4266d235f0e59295ed880
 check "$IGL" 382159c3cf79c7e575949ed609a80229
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 P=$W/payload; mkdir -p $P/home $P/metrics $P/darkmode $P/framework $P/koreader
-cp "$TOP/installer/install.sh" "$TOP/installer/kdelta.lua" "$TOP/installer/jarmerge.lua" $P/
+cp "$TOP/installer/install.sh" "$TOP/installer/kdelta.lua" "$TOP/installer/jarmerge.lua" "$TOP/installer/nsfix.lua" $P/
 
 # home screen: 16 variants
 PY=$PY "$HERE/kpp/build-variants.sh" "$HBC" $W/home
