@@ -1,0 +1,8 @@
+# Java framework services kafnet keeps from starting (one class per line). Batch 1, 2026-11-30: report to Amazon /
+# promote only, nothing else depends on them (checked with trim/closure.py), none used by the UI booklets.
+com.amazon.kindle.restricted.webservices.dsus.impl.SoftwareVersionReporterImpl
+com.amazon.kindle.restricted.webservices.prime.impl.PrimeServiceImpl
+com.amazon.kindle.restricted.readNow.ReadNowServiceImpl
+com.amazon.kindle.freetime.upsell.UpsellEligibilityServiceImpl
+com.amazon.kindle.restricted.webservices.cloudcommunication.CloudCommunicationServiceImpl
+com.amazon.kindle.uitest.UITestBridgeImpl
