@@ -47,6 +47,9 @@ cp "$TOP/installer/framework-mount.sh" $P/framework/mount.sh
 cp "$TOP/build/framework/exclude-services" "$TOP/installer/kafnet.block" $P/framework/
 
 cp -r "$TOP/koreader/kindlehome.koplugin" $P/koreader/
+cp -r "$TOP/koreader/patches" "$TOP/koreader/direct-boot/koboot.sh" "$TOP/installer/kt4p-koboot.conf" $P/koreader/
+"$HERE/kaf-stub/build.sh" "$FW" $P/koreader/kaf-stub
+"$HERE/fbmode/build.sh" "$FW" $P/koreader/fbmode
 (cd $P && find . -type f ! -name payload.md5 | sort | xargs md5sum > payload.md5)
 
 S=$OUT/kt4-patches-$VERSION.sh

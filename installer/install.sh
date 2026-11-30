@@ -264,18 +264,24 @@ service_menu() {   # service_menu NAME "Label" "what it is" HOSTS URLS
 services_menu() {
     say ""
     say "== Goodreads and Audible"
-    say "   Both connect to Amazon with your account. What is already stripped from them:"
+    say "   Both sign in to Amazon with your account and send what their features need (Goodreads: your shelves"
+    say "   and ratings; Audible: which of your books have audiobooks). Usage reporting is stripped from them:"
     if [ "$(metrics_state)" = on ]; then
         say "   - usage metrics are off: no usage reports are built or sent, by them or anything else"
     else
         say "   - (usage metrics are still ON: answer Yes to the metrics question to strip them)"
     fi
     if [ "$(framework_state)" = on ]; then
-        say "   - framework patch: the framework's own metrics do nothing, and the time-zone header (X-ADP-LTO) is sent as 0"
+        say "   - framework patch: the framework's own metrics do nothing, the time-zone header (X-ADP-LTO) is sent"
+        say "     as 0, and Audible's listening statistics (/stats/events) are refused"
+        if [ -f $FWK/kafnet.block ] && ! grep -qx "/stats/events" $FWK/kafnet.block; then
+            printf '%s\n' "# Audible's listening statistics (sent when an audiobook plays); Audible itself keeps working" "/stats/events" >> $FWK/kafnet.block
+        fi
     else
-        say "   - (no framework patch: the framework's own metrics calls and the time-zone header are not stripped)"
+        say "   - (no framework patch: Audible's own listening statistics ARE sent when you play an audiobook;"
+        say "     install the framework patch, or block Audible, to stop them)"
     fi
-    say "   Allowing them opens only their own connections, not a way in for other Amazon traffic."
+    say "   Allowing them doesn't let any other Amazon traffic through."
     service_menu goodreads "Goodreads" "Want to Read shelf, ratings, Goodreads in book details" "$GR_HOSTS" "$GR_URLS"
     service_menu audible "Audible" "audiobooks over Bluetooth, Audible offers" "$AU_HOSTS" "$AU_URLS"
 }
@@ -294,7 +300,7 @@ darkmode_menu() {
     [ $st = unknown ] && return
     fresh=0
     if ask y n "Fix dark mode (use the normal screen waveforms; this model has no night ones) and keep it on after a restart?"; then
-        if [ $st = on ] && [ "$m" = $DM_NEW ] && [ -f $DM_CONF ]; then
+        if [ $st = on ] && [ "$m" = $DM_NEW ] && cmp -s "$P/darkmode/kt4p-darkmode.conf" $DM_CONF; then
             say "   unchanged"
         else
             [ "$m" = $DM_NEW ] || { patch_file $DM_F liblab126IGL.so.1.0 $DM_STOCK "$P/darkmode/liblab126IGL.ktd" $DM_NEW; fresh=1; }
@@ -383,21 +389,59 @@ framework_menu() {
 }
 
 # ---------------------------------------------------------------------------------------------------------------
-# KOReader: Kindle-style home screen plugin
+# KOReader: Kindle-style home screen plugin, Night mode follow-up, direct boot
 KO_DIR=/mnt/us/koreader/plugins/kindlehome.koplugin
+KO_PATCHES=/mnt/us/koreader/patches
+KO_NIGHT=$KO_PATCHES/2-kt4p-nightmode.lua
+KOB_CONF=/etc/upstart/kt4p-koboot.conf
+KOB_FLAG=/mnt/us/DONT_START_FRAMEWORK
+KOB_DIR=$S/koboot
 koreader_menu() {
     [ -d /mnt/us/koreader/plugins ] || return 0
     st=$( [ -d $KO_DIR ] && echo on || echo off )
     say ""; say "== KOReader Kindle-style home plugin: $( [ $st = on ] && echo installed || echo "not installed")"
-    if ask $st_def n "Install the Kindle-style home screen for KOReader's file browser (cover grid, search bar; can be switched off in KOReader)?"; then
+    if ask $( [ $st = on ] && echo y || echo n ) n "Install the Kindle-style home screen for KOReader's file browser (cover grid, search bar; can be switched off in KOReader)?"; then
         rm -rf $KO_DIR.kt4new; cp -r "$P/koreader/kindlehome.koplugin" $KO_DIR.kt4new || die "cannot copy the plugin"
         rm -rf $KO_DIR; mv $KO_DIR.kt4new $KO_DIR
-        say "   plugin $( [ $st = on ] && echo updated || echo installed) (restart KOReader)"
+        say "   plugin $( [ $st = on ] && echo updated || echo installed) (restart KOReader)"; CHANGED=1
+    else
+        if [ $st = on ]; then rm -rf $KO_DIR; say "   plugin removed (restart KOReader)"; CHANGED=1; else say "   unchanged"; fi
+    fi
+
+    st=$( [ -f $KO_NIGHT ] && echo on || echo off )
+    say ""; say "== KOReader Night mode: $( [ $st = on ] && echo "follows KOReader's own setting" || echo stock)"
+    if ask y n "Make KOReader always follow its own Night mode setting (instead of the Kindle's dark mode), and give the Kindle back its own dark/light mode when KOReader closes?"; then
+        mkdir -p $KO_PATCHES; cp "$P/koreader/patches/2-kt4p-nightmode.lua" $KO_NIGHT || die "cannot copy the KOReader patch"
+        [ $st = on ] && say "   unchanged" || { say "   installed (restart KOReader)"; CHANGED=1; }
+    else
+        if [ $st = on ]; then rm -f $KO_NIGHT; say "   removed (restart KOReader)"; CHANGED=1; else say "   unchanged"; fi
+    fi
+
+    st=$( [ -f $KOB_CONF ] && echo on || echo off )
+    say ""; say "== Start-up: $( [ $st = on ] && echo "straight into KOReader" || echo "stock Kindle interface")"
+    if [ $st = off ] && [ -f /etc/upstart/kor.conf ]; then
+        say "   another KOReader autostart is installed (/etc/upstart/kor.conf, e.g. the KOReader-on-boot extension):"
+        say "   turn that off first to use this one. Left alone."
+        return
+    fi
+    if ask $( [ $st = on ] && echo y || echo n ) n "When the Kindle starts, go straight into KOReader? No = the stock Kindle interface. (Exiting KOReader always opens the stock interface; the next restart goes to KOReader again.)"; then
+        if [ $st = on ] && [ -x $KOB_DIR/fbmode ] && cmp -s "$P/koreader/koboot.sh" $KOB_DIR/koboot.sh; then say "   unchanged"; return; fi
+        [ -x /mnt/us/koreader/koreader.sh ] || { say "   KOReader's koreader.sh is missing: skipped"; return; }
+        mkdir -p $KOB_DIR
+        cp "$P/koreader/koboot.sh" "$P/koreader/kaf-stub" "$P/koreader/fbmode" $KOB_DIR/ && chmod 755 $KOB_DIR/koboot.sh $KOB_DIR/kaf-stub $KOB_DIR/fbmode || die "cannot install direct boot"
+        cp "$P/koreader/patches/2-kt4p-bootsplash.lua" "$P/koreader/patches/2-kt4p-powermenu.lua" $KO_PATCHES/ || die "cannot copy the KOReader patches"
+        put "$P/koreader/kt4p-koboot.conf" $KOB_CONF; rootro
+        touch $KOB_FLAG
+        say "   the Kindle will start in KOReader from the next restart"
+        say "   (hold the power button in KOReader for Restart / Screen off; to go back: run this again and answer No)"
     else
         [ $st = off ] && { say "   unchanged"; return; }
-        rm -rf $KO_DIR; say "   plugin removed (restart KOReader)"
+        rm -f $KOB_FLAG
+        rootrw; rm -f $KOB_CONF; rootro
+        rm -rf $KOB_DIR; rm -f $KO_PATCHES/2-kt4p-bootsplash.lua $KO_PATCHES/2-kt4p-powermenu.lua
+        say "   the Kindle will start in the stock interface again"
     fi
-    CHANGED=1
+    RESTART=1; CHANGED=1
 }
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -415,6 +459,9 @@ snapshot() {
     done
     [ -d $FWK ] && echo $FWK >> $list
     [ -d $KO_DIR ] && echo $KO_DIR >> $list
+    for f in $KOB_CONF $KOB_DIR $KO_NIGHT $KO_PATCHES/2-kt4p-bootsplash.lua $KO_PATCHES/2-kt4p-powermenu.lua; do
+        [ -e $f ] && echo $f >> $list
+    done
     need=$(( $(cat $list | xargs du -sk 2>/dev/null | awk '{ s += $1 } END { print s + 0 }') + 1024 ))
     mkdir -p $SNAPDIR 2>/dev/null
     free=$(df -k $SNAPDIR 2>/dev/null | awk 'NR == 2 { print $4 }')
@@ -455,7 +502,11 @@ if [ $MODE = status ]; then
     echo "Audible:            $(hosts_has audible && echo blocked || echo allowed)"
     m=$(md5 $DM_F); echo "Dark mode fix:      $( [ "$m" = $DM_NEW ] && echo installed || { [ "$m" = $DM_STOCK ] && echo stock || echo unknown; }) (dark mode $(dark_on && echo on || echo off))"
     echo "Framework patch:    $( [ $(framework_state) = on ] && echo "installed$( [ -s $FWK/exclude-services ] && echo ", services trimmed")$( grep -q " $FW_JAR " /proc/mounts && echo ", loaded")" || echo "not installed")"
-    [ -d /mnt/us/koreader/plugins ] && echo "KOReader plugin:    $( [ -d $KO_DIR ] && echo installed || echo "not installed")"
+    if [ -d /mnt/us/koreader/plugins ]; then
+        echo "KOReader plugin:    $( [ -d $KO_DIR ] && echo installed || echo "not installed")"
+        echo "KOReader Night mode: $( [ -f $KO_NIGHT ] && echo "follows KOReader's own setting" || echo stock)"
+        echo "Start-up:           $( [ -f $KOB_CONF ] && echo "straight into KOReader$( [ -f $KOB_FLAG ] || echo " (flag missing: stock this time)")" || echo "stock Kindle interface")"
+    fi
     exit 0
 fi
 
@@ -463,7 +514,6 @@ say ""
 say "=== kt4-patches $VERSION, $(date '+%F %T') ($MODE) ==="
 [ $MODE = remove ] && say "Putting everything back to stock."
 [ $MODE = ask ] && say "Press Enter to take the answer in capitals."
-st_def=n; [ -d $KO_DIR ] && st_def=y
 snapshot
 home_menu
 metrics_menu

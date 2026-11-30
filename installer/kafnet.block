@@ -2,3 +2,5 @@
 # Example:  shm.amazon.com
 # Request log: touch /var/local/kt4-patches/framework/kafnet.debug - every request then goes to kafnet.log in this
 # folder. The log contains sign-in tokens: never share it, and delete it (and kafnet.debug) when done.
+# Audible's listening statistics (sent when an audiobook plays); Audible itself keeps working
+/stats/events

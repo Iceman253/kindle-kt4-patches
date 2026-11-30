@@ -65,6 +65,8 @@ to `kt4-patches.log` on the USB storage, and the stock files are kept in `/var/l
 | **Patch the Java framework?** (advanced) | No | Adds a few classes to the framework (`kaf.jar`, loaded through a bind mount; the file on the root filesystem is untouched). Its metrics calls do nothing, and the `X-ADP-LTO` (time-zone) header is sent as 0. Also adds an optional block list and request log. If the framework fails to start twice in a row with it, the stock framework is used automatically. |
 | … Also turn off 6 framework services? | No | Prime Reading/Read Now offers, upsell, cloud messaging, software version reporting, UI test bridge. Skip this if you use Kindle Unlimited or Prime Reading. |
 | **KOReader Kindle-style home screen?** (only if KOReader is installed) | No | Installs `kindlehome.koplugin`: a cover grid with a scroll bar and a search bar for the current folder. It can be switched back to KOReader's classic view from its menu. |
+| **KOReader: follow its own Night mode?** (only with KOReader) | Yes | Installs the KOReader user patch `2-kt4p-nightmode.lua`. On this model, KOReader's Night mode and the Kindle's dark mode use the same hardware switch, so KOReader could come up dark (or light) just because of the Kindle's setting. With the patch, KOReader always starts in its own Night mode choice and hands the Kindle back its own dark/light mode when it closes. |
+| **Start straight into KOReader?** (only with KOReader) | No | Yes = the Kindle boots directly into KOReader: Amazon's Java framework is skipped at boot (the firmware's own `DONT_START_FRAMEWORK` switch). Exiting KOReader opens the stock interface, and the next restart goes to KOReader again. Holding the power button in KOReader shows a Power dialog (Restart / Screen off), and a small stand-in lets the power button and sleep work without the framework. If KOReader is missing or crashes 3 times in a row, the stock interface starts. No = the stock Kindle interface. It won't install over another KOReader autostart (such as the KOReader-on-boot extension). |
 
 Before the Goodreads and Audible questions, the installer shows what is already stripped from their connections,
 based on your other answers. With usage metrics off, no usage reports are built or sent. With the framework patch,
@@ -72,7 +74,8 @@ the framework's own metrics calls do nothing and the time-zone header goes out a
 opens only their own connections, which sign in with your Amazon account as they need to. It doesn't open a way in
 for other Amazon traffic.
 
-The questions come in this order: home screen, metrics, framework, Goodreads/Audible, dark mode, KOReader.
+The questions come in this order: home screen, metrics, framework, Goodreads/Audible, dark mode, KOReader (plugin,
+Night mode, start-up).
 
 Some changes take effect after a restart; the script offers to restart at the end.
 
@@ -152,7 +155,8 @@ STOCK_IGL=path/to/stock/liblab126IGL.so.1.0 PY=path/to/venv/python \
 | `build/minerva-sink/` | The stand-in for the metrics daemon (C, built against the Kindle's own libc and liblipc) |
 | `build/metrics-off/`, `build/darkmode/` | The native library patches |
 | `build/mkdelta.py`, `build/make-release.sh` | Delta maker and release builder |
-| `koreader/` | The KOReader plugin |
+| `koreader/` | The KOReader plugin, KOReader user patches (Night mode, boot splash, power dialog) and the direct-boot script |
+| `build/kaf-stub/` | Stand-in for the framework's `frameworkStarted` answer during direct boot (C) |
 
 ## Recovery
 
