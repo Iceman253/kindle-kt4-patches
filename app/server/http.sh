@@ -55,7 +55,7 @@ case "$path" in
     for kv in $a; do
         case "$kv" in
             home.[yn]|bar.[yn]|library.[yn]|store.[yn]|metrics.[yn]|framework.[yn]|trim.[yn]|goodreads.[yn]|audible.[yn]|\
-            darkfix.[yn]|dark.[yn]|koplugin.[yn]|konight.[yn]|koboot.[yn]) args="$args ${kv%.*}=${kv#*.}" ;;
+            darkfix.[yn]|dark.[yn]|koplugin.[yn]|konight.[yn]|koboot.[yn]|kofix.[yn]) args="$args ${kv%.*}=${kv#*.}" ;;
             *) unset IFS; reply "400 Bad Request" "" ;;
         esac
     done

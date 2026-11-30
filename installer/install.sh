@@ -9,7 +9,8 @@
 #   sh install.sh --state      current settings as key=value lines (for the KT4 Patches app)
 #   sh install.sh --apply KEY=y|n ...   no questions: the given answers (used by the KT4 Patches app). Keys: home bar
 #                              library store metrics framework trim goodreads audible dark koplugin konight koboot
-#                              nobackup (darkfix: old name, still accepted). A key left out takes the answer that keeps the current setting.
+#                              kofix nobackup (darkfix: old name, still accepted). A key left out takes the answer that
+#                              keeps the current setting, except kofix (KOReader fixes), which is y unless given as n.
 #
 # Every Amazon file it changes is first checked against the checksum of the stock 5.18.1.1.1 file and saved to
 # /var/local/kt4-patches/backup. Patched files are rebuilt on the Kindle from that file (no firmware code ships).
@@ -35,7 +36,7 @@ case "${1:-}" in
         MODE=apply; shift
         for kv in "$@"; do
             k=${kv%%=*}; v=${kv#*=}
-            case "$k" in home|bar|library|store|metrics|framework|trim|goodreads|audible|darkfix|dark|koplugin|konight|koboot|nobackup) ;;
+            case "$k" in home|bar|library|store|metrics|framework|trim|goodreads|audible|darkfix|dark|koplugin|konight|koboot|kofix|nobackup) ;;
                 *) echo "unknown key: $k"; exit 1 ;; esac
             case "$v" in y|n) ;; *) echo "$k: answer y or n"; exit 1 ;; esac
             eval "ANS_$k=$v"
@@ -411,8 +412,32 @@ KO_NIGHT=$KO_PATCHES/2-kt4p-nightmode.lua
 KOB_CONF=/etc/upstart/kt4p-koboot.conf
 KOB_FLAG=/mnt/us/DONT_START_FRAMEWORK
 KOB_DIR=$S/koboot
+KO_FIXES="1-kt4p-koreader-sh.lua 2-kt4p-privacy.lua"
+kofix_on() { for f in $KO_FIXES; do [ -f $KO_PATCHES/$f ] || return 1; done; return 0; }
+# run the koreader.sh fix now (KOReader also runs it at every start); KT4P_UNPATCH=1 puts the original text back
+kosh_fix() {
+    [ -x /mnt/us/koreader/luajit ] && [ -f /mnt/us/koreader/koreader.sh ] || return 0
+    ( cd /mnt/us/koreader && ./luajit -e "package.preload.logger = function() return { info = function() end, warn = print } end
+        ${1:+KT4P_UNPATCH = true}" "$2" ) 2>&1 | sed 's/^/   /'
+}
 koreader_menu() {
     [ -d /mnt/us/koreader/plugins ] || return 0
+    # KOReader fixes: not a question, part of every build (removed by --remove-all, or kofix=n from the app's Undo)
+    st=$(kofix_on && echo on || echo off)
+    case $MODE in remove) want=n ;; apply) want=${ANS_kofix:-y} ;; *) want=y ;; esac
+    say ""; say "== KOReader fixes (no \"Application Error\" when started from KUAL; KOReader's SSH key-only): $( [ $st = on ] && echo installed || echo "not installed")"
+    if [ $want = y ]; then
+        mkdir -p $KO_PATCHES
+        for f in $KO_FIXES; do cmp -s "$P/koreader/patches/$f" $KO_PATCHES/$f || { cp "$P/koreader/patches/$f" $KO_PATCHES/$f || die "cannot copy $f"; CHANGED=1; }; done
+        grep -q KPP_STOPPED /mnt/us/koreader/koreader.sh 2>/dev/null || { kosh_fix "" $KO_PATCHES/1-kt4p-koreader-sh.lua; CHANGED=1; }
+        [ $st = on ] && say "   up to date" || say "   installed (restart KOReader)"
+    elif [ $st = on ] || [ -f $KO_PATCHES/1-kt4p-koreader-sh.lua ] || [ -f $KO_PATCHES/2-kt4p-privacy.lua ]; then
+        [ -f $KO_PATCHES/1-kt4p-koreader-sh.lua ] && kosh_fix 1 $KO_PATCHES/1-kt4p-koreader-sh.lua
+        for f in $KO_FIXES; do rm -f $KO_PATCHES/$f; done
+        say "   removed (restart KOReader)"; CHANGED=1
+    else
+        say "   unchanged"
+    fi
     st=$( [ -d $KO_DIR ] && echo on || echo off )
     say ""; say "== KOReader Kindle-style home plugin: $( [ $st = on ] && echo installed || echo "not installed")"
     if ask koplugin $( [ $st = on ] && echo y || echo n ) n "Install the Kindle-style home screen for KOReader's file browser (cover grid, search bar; can be switched off in KOReader)?"; then
@@ -474,7 +499,8 @@ snapshot() {
     done
     [ -d $FWK ] && echo $FWK >> $list
     [ -d $KO_DIR ] && echo $KO_DIR >> $list
-    for f in $KOB_CONF $KOB_DIR $KO_NIGHT $KO_PATCHES/2-kt4p-bootsplash.lua $KO_PATCHES/2-kt4p-powermenu.lua; do
+    for f in $KOB_CONF $KOB_DIR $KO_NIGHT $KO_PATCHES/2-kt4p-bootsplash.lua $KO_PATCHES/2-kt4p-powermenu.lua \
+             $KO_PATCHES/1-kt4p-koreader-sh.lua $KO_PATCHES/2-kt4p-privacy.lua /mnt/us/koreader/koreader.sh; do
         [ -e $f ] && echo $f >> $list
     done
     need=$(( $(cat $list | xargs du -sk 2>/dev/null | awk '{ s += $1 } END { print s + 0 }') + 1024 ))
@@ -557,6 +583,7 @@ if [ $MODE = status ]; then
     m=$(md5 $DM_F); echo "Dark mode:          $(dark_on && echo on || echo off) (fix $( [ "$m" = $DM_NEW ] && echo installed || { [ "$m" = $DM_STOCK ] && echo "not installed" || echo "unknown: library changed by something else"; }))"
     echo "Framework patch:    $( [ $(framework_state) = on ] && echo "installed$( [ -s $FWK/exclude-services ] && echo ", services trimmed")$( grep -q " $FW_JAR " /proc/mounts && echo ", loaded")" || echo "not installed")"
     if [ -d /mnt/us/koreader/plugins ]; then
+        echo "KOReader fixes:     $(kofix_on && echo installed || echo "not installed")"
         echo "KOReader plugin:    $( [ -d $KO_DIR ] && echo installed || echo "not installed")"
         echo "KOReader Night mode: $( [ -f $KO_NIGHT ] && echo "follows KOReader's own setting" || echo stock)"
         echo "Start-up:           $( [ -f $KOB_CONF ] && echo "straight into KOReader$( [ -f $KOB_FLAG ] || echo " (flag missing: stock this time)")" || echo "stock Kindle interface")"
@@ -587,6 +614,7 @@ if [ $MODE = state ]; then
     else echo "darkfix_ok=0"; echo "darkfix=n"; fi
     echo "dark=$(yn dark_on)"
     echo "koreader=$(yn [ -d /mnt/us/koreader/plugins ])"
+    echo "kofix=$(yn kofix_on)"
     echo "koplugin=$(yn [ -d $KO_DIR ])"
     echo "konight=$(yn [ -f $KO_NIGHT ])"
     echo "koboot=$(yn [ -f $KOB_CONF ])"

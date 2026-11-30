@@ -70,7 +70,7 @@ Other ways to run it:
 | `sh kt4-patches-1.0.0.sh --defaults` | No questions; takes the recommended answers. |
 | `sh kt4-patches-1.0.0.sh --remove-all` | Puts every file it changed back to stock. |
 | `sh kt4-patches-1.0.0.sh --state` | The current settings as `key=value` lines (used by the app). |
-| `sh kt4-patches-1.0.0.sh --apply KEY=y\|n ...` | No questions; the given answers (used by the app). Keys: `home bar library store metrics framework trim goodreads audible dark koplugin konight koboot nobackup`. A key left out keeps its current setting. |
+| `sh kt4-patches-1.0.0.sh --apply KEY=y\|n ...` | No questions; the given answers (used by the app). Keys: `home bar library store metrics framework trim goodreads audible dark koplugin konight koboot kofix nobackup`. A key left out keeps its current setting (except `kofix`, which is `y` unless given as `n`). |
 
 Before it changes anything, the script saves every file it may touch to
 `/mnt/us/kt4-patches-backups/before-DATE.tar.gz` (the last 5 are kept). If the USB storage doesn't have enough
@@ -107,6 +107,21 @@ The questions come in this order: home screen, metrics, framework, Goodreads/Aud
 Night mode, start-up).
 
 Some changes take effect after a restart; the script offers to restart at the end.
+
+### Always installed with KOReader: two fixes
+
+These aren't questions. When KOReader is installed, every run installs two KOReader user patches. Only
+`--remove-all` (or **Undo everything** in the app, which sends `kofix=n`) takes them out again:
+
+- `1-kt4p-koreader-sh.lua`: started from KUAL over the stock interface, KOReader's `koreader.sh` freezes the window
+  manager. On this firmware the home app needs it, hangs, and the Kindle shows "Application Error". The patch changes
+  `koreader.sh` to freeze the home app instead, and hides Amazon's screensaver while KOReader runs. The installer
+  applies it right away, and KOReader re-applies it after every KOReader update, which replaces `koreader.sh`.
+  Removing it puts the original `koreader.sh` text back.
+- `2-kt4p-privacy.lua`: KOReader's SSH server always runs key-only. The "Login without password (DANGEROUS)"
+  switch is forced off and removed from its menu. If the Screen lock PIN plugin is installed, its weekly update check
+  is turned off; you can still check from its menu. To use KOReader's SSH, put your public key in
+  `koreader/settings/SSH/authorized_keys`.
 
 ### Automatic repair: web-app functions
 
@@ -213,7 +228,7 @@ STOCK_IGL=path/to/stock/liblab126IGL.so.1.0 PY=path/to/venv/python \
 | `build/minerva-sink/` | The stand-in for the metrics daemon (C, built against the Kindle's own libc and liblipc) |
 | `build/metrics-off/`, `build/darkmode/` | The native library patches |
 | `build/mkdelta.py`, `build/make-release.sh` | Delta maker and release builder |
-| `koreader/` | The KOReader plugin, KOReader user patches (Night mode, boot splash, power dialog) and the direct-boot script |
+| `koreader/` | The KOReader plugin, KOReader user patches (KUAL start fix, SSH key-only, Night mode, boot splash, power dialog) and the direct-boot script |
 | `build/kaf-stub/` | Stand-in for the framework's `frameworkStarted` answer during direct boot (C) |
 
 ## Recovery

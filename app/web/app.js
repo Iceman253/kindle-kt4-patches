@@ -30,16 +30,19 @@ var OPTS = {
         d: "A cover grid and search bar for KOReader’s file browser. Can be switched off in KOReader." },
     konight: { t: "KOReader follows its own Night mode", s: "KOReader follows its own Night mode",
         d: "KOReader’s Night mode and the Kindle’s dark mode share one hardware switch on this model. With this, KOReader always starts in its own Night mode setting and gives the Kindle back its own dark/light mode when it closes." },
+    /* not a question: every build installs these when KOReader is there; only "Undo everything" removes them */
+    kofix: { t: "KOReader fixes", s: "KOReader fixes (no “Application Error” when started from KUAL, SSH key-only)",
+        d: "" },
     koboot: { t: "Start straight into KOReader", s: "Start straight into KOReader", r: 1,
         d: "Yes: the Kindle starts in KOReader, and Amazon’s interface and Java framework don’t load at all. Because none of it is loaded, opening the Kindle interface (by exiting KOReader) is slow: about a minute, as it starts from scratch. The next restart goes to KOReader again. No: the normal Kindle interface." }
 };
 var KEYS = ["home", "bar", "library", "store", "metrics", "framework", "trim", "goodreads", "audible", "dark",
-            "koplugin", "konight", "koboot"];
+            "koplugin", "konight", "koboot", "kofix"];
 var RECOMMENDED = { home: "y", bar: "y", library: "y", store: "y", metrics: "y", goodreads: "y", audible: "y",
                     konight: "y" };
 /* stock answers: what "Undo everything" picks (every change back to stock, Goodreads and Audible allowed) */
 var STOCK = { home: "n", metrics: "n", framework: "n", trim: "n", goodreads: "y", audible: "y", dark: "n",
-              koplugin: "n", konight: "n", koboot: "n" };
+              koplugin: "n", konight: "n", koboot: "n", kofix: "n" };
 var PAGES = ["about", "home", "privacy", "services", "koreader", "build"];
 
 var cur = null, want = {}, page = 0;
@@ -314,6 +317,7 @@ window.kt4State = function (s) {
     want = {};
     if (s.darkfix !== "y") s.dark = "n";   // dark mode counts as set up only with its fix (Yes installs it)
     for (var i = 0; i < KEYS.length; i++) if (s[KEYS[i]] !== undefined) want[KEYS[i]] = s[KEYS[i]];
+    if (s.kofix !== undefined && s.koreader === "y") want.kofix = "y";   // part of every build
     noServer = false;
     if (s.busy === "1") {   // a build is still running (the app was reopened): show its progress
         building = true; buildTok = null; page = PAGES.length - 1; pollProgress();
