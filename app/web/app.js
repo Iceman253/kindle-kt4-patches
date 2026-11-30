@@ -26,8 +26,8 @@ var OPTS = {
         d: "Audiobooks over Bluetooth, Audible offers. No = blocked." },
     darkfix: { t: "Fix dark mode", s: "Dark mode fix", r: 1,
         d: "This model has no night-mode screen waveforms; the fix makes dark mode use the normal ones, and keeps dark mode on after a restart." },
-    dark: { t: "Dark mode on", s: "Dark mode on",
-        d: "White text on black." },
+    dark: { t: "Dark mode", s: "Dark mode on",
+        d: "White text on black, for the whole Kindle. Yes also turns on the dark mode fix (Dark mode page), which it needs." },
     koplugin: { t: "Kindle-style home screen in KOReader", s: "KOReader home screen plugin",
         d: "A cover grid and search bar for KOReader’s file browser. Can be switched off in KOReader." },
     konight: { t: "KOReader follows its own Night mode", s: "KOReader follows its own Night mode",
@@ -65,7 +65,6 @@ function shown(k) {
     if (k === "bar" || k === "store") return want.home === "y";
     if (k === "library") return want.home === "y" && want.bar === "n";
     if (k === "trim") return want.framework === "y";
-    if (k === "dark") return want.darkfix === "y";
     if (k === "koplugin" || k === "konight" || k === "koboot") return cur.koreader === "y";
     return true;
 }
@@ -92,7 +91,6 @@ function changes() {
             out.push({ k: k, v: want[k] });
         }
     }
-    if (want.darkfix === "n" && cur.darkfix === "y" && cur.dark === "y") out.push({ k: "dark", v: "n" });
     return out;
 }
 function needsRestart(ch) {
@@ -101,12 +99,21 @@ function needsRestart(ch) {
 }
 
 /* ---- rendering ---- */
+var CHK = '<span class="chk"></span>';
+/* the chosen button is always white on the screen: dark mode inverts the whole screen, so the colours swap then */
+var LEGEND = '<p class="legend">Your choice is the <span class="key">' + CHK + 'white</span> button. Tap the other one to change it.</p>';
+var recPicked = false, beforeRec = null;   // the first page's button: white only after it was tapped
+function isRecommended() {
+    if (!cur) return false;
+    for (var k in RECOMMENDED) if (!blocked(k) && shown(k) && want[k] !== RECOMMENDED[k]) return false;
+    return true;
+}
 function optHtml(k, sub) {
     var why = blocked(k), v = want[k];
     var h = '<div class="opt' + (sub ? " sub" : "") + '"><div class="row"><div class="title">' + esc(OPTS[k].t) + "</div>";
     h += '<div class="yn' + (why ? " disabled" : "") + '">';
-    h += '<button class="' + (v === "y" ? "sel" : "") + '" onclick="pick(\'' + k + '\',\'y\')">Yes</button>';
-    h += '<button class="' + (v === "n" ? "sel" : "") + '" onclick="pick(\'' + k + '\',\'n\')">No</button></div></div>';
+    h += '<button class="' + (v === "y" ? "sel" : "") + '" onclick="pick(\'' + k + '\',\'y\')">' + (v === "y" ? CHK : "") + "Yes</button>";
+    h += '<button class="' + (v === "n" ? "sel" : "") + '" onclick="pick(\'' + k + '\',\'n\')">' + (v === "n" ? CHK : "") + "No</button></div></div>";
     h += '<div class="desc">' + esc(OPTS[k].d) + "</div>";
     if (why) h += '<div class="why">' + esc(why) + "</div>";
     else if (cur && cur[k] !== undefined && want[k] !== cur[k]) h += '<div class="changed">Changed: now ' + (cur[k] === "y" ? "Yes" : "No") + ", will be " + (v === "y" ? "Yes" : "No") + "</div>";
@@ -127,19 +134,25 @@ function pageHtml(id) {
              "Every pick starts at what is installed now.</p>";
         h += '<p class="small"><b>Written entirely by AI</b> (Claude), and tested on one Kindle 10th gen on 5.18.1.1.1. Use at your own risk. ' +
              "Home-screen patches build on KPP_Patch by Sighery and notmarek. github.com/Iceman253/kindle-kt4-patches</p>";
-        h += '<button id="bigbtn" class="dim" onclick="recommended()">Pick the recommended settings</button>';
+        var rec = recPicked && isRecommended();
+        if (!rec) recPicked = false;
+        h += '<button id="recbtn" class="' + (rec ? "sel" : "") + '" onclick="recommended()">' +
+             (rec ? CHK + "Recommended settings picked" : "Pick the recommended settings") + "</button>";
+        if (rec) h += '<p class="small">Tap <b>Next</b> to see each page, or <b>Build</b> to apply. Tap the button again to undo.</p>';
+        else if (isRecommended()) h += '<p class="small">Your picks already match the recommended settings.</p>';
         if (!cur) h += '<p class="status" id="loading">' + esc(loadingText()) + "</p>";
         return h;
     }
     if (!cur && id !== "build") return "<h2>" + esc(titleOf(id)) + '</h2><p class="status">' + esc(loadingText()) + "</p>";
     if (id === "home") {
-        h += "<h2>Home screen</h2>" + optHtml("home");
+        h += "<h2>Home screen</h2>" + LEGEND + optHtml("home");
         if (shown("bar")) h += optHtml("bar", 1);
         if (shown("library")) h += optHtml("library", 1);
         if (shown("store")) h += optHtml("store", 1);
         if (want.home === "n") h += '<p class="small">No = Amazon’s stock home screen.</p>';
+        h += optHtml("dark");
     } else if (id === "privacy") {
-        h += "<h2>Privacy</h2>" + optHtml("metrics") + optHtml("framework");
+        h += "<h2>Privacy</h2>" + LEGEND + optHtml("metrics") + optHtml("framework");
         if (shown("trim")) h += optHtml("trim", 1);
     } else if (id === "services") {
         h += "<h2>Goodreads and Audible</h2>";
@@ -148,15 +161,15 @@ function pageHtml(id) {
             h += "With metrics off and the framework patch on, their usage reporting is stripped, including Audible’s listening statistics. Allowing them lets no other Amazon traffic through.";
         else
             h += "<b>Note:</b> their usage reporting is only fully stripped with <b>both</b> ‘Turn off usage metrics’ and the framework patch on (Privacy page). Without the framework patch, Audible sends listening statistics when an audiobook plays.";
-        h += "</div>" + optHtml("goodreads") + optHtml("audible");
+        h += "</div>" + LEGEND + optHtml("goodreads") + optHtml("audible");
     } else if (id === "display") {
-        h += "<h2>Dark mode</h2>" + optHtml("darkfix");
-        if (shown("dark")) h += optHtml("dark", 1);
-        else if (cur.dark === "y") h += '<p class="small">Without the fix, dark mode is turned off.</p>';
+        h += "<h2>Dark mode</h2>" + LEGEND + optHtml("darkfix");
+        h += '<p class="small">Dark mode itself is switched on or off on the Home screen page' +
+             (want.darkfix === "n" && cur.dark === "y" ? "; without the fix it is turned off." : ".") + "</p>";
     } else if (id === "koreader") {
         h += "<h2>KOReader</h2>";
         if (cur.koreader !== "y") h += "<p>KOReader isn’t installed, so there is nothing to set here.</p>";
-        else h += optHtml("koplugin") + optHtml("konight") + optHtml("koboot");
+        else h += LEGEND + optHtml("koplugin") + optHtml("konight") + optHtml("koboot");
     } else if (id === "build") {
         h += "<h2>Build</h2>" + buildHtml();
     }
@@ -193,7 +206,10 @@ function buildHtml() {
     if (!cur) return '<p class="status">' + esc(loadingText()) + "</p>";
     var ch = changes();
     if (!ch.length) {
-        h += "<p>Nothing to change: every pick matches what is installed now. Change something on the earlier pages, or tap ‘Pick the recommended settings’ on the first page.</p>";
+        h += "<p>Nothing to change: every pick matches what is installed now.</p>";
+        h += '<p class="small">Build anyway re-applies these settings with the latest version (after a backup). That also repairs ' +
+             "anything a firmware update or another tool put back. To change something, go back to the earlier pages.</p>";
+        h += '<button id="bigbtn" onclick="startBuild()">Build anyway</button>';
         return h;
     }
     h += "<p>These will change:</p><ul class=\"changes\">";
@@ -221,12 +237,19 @@ function pick(k, v) {
     if (building || !cur || blocked(k)) return;
     want[k] = v;
     if (k === "bar" && v === "y") want.library = "y";
+    if (k === "dark" && v === "y" && !blocked("darkfix")) want.darkfix = "y";   // dark mode needs the fix
+    if (k === "darkfix" && v === "n") want.dark = "n";
     render();
 }
 function recommended() {
     if (!cur || building) return;
-    for (var k in RECOMMENDED) if (!blocked(k)) want[k] = RECOMMENDED[k];
-    page = PAGES.length - 1;
+    var k;
+    if (recPicked && isRecommended() && beforeRec) { want = beforeRec; beforeRec = null; recPicked = false; }   // tap again: undo
+    else {
+        beforeRec = {}; for (k in want) beforeRec[k] = want[k];
+        for (k in RECOMMENDED) if (!blocked(k)) want[k] = RECOMMENDED[k];
+        recPicked = true;
+    }
     render();
 }
 function go(d) {
@@ -279,7 +302,8 @@ function readState() {
 }
 window.kt4State = function (s) {
     if (s.token !== stateTok || (cur && cur.token === stateTok)) return;
-    cur = s;
+    cur = s; recPicked = false; beforeRec = null;
+    document.body.className = s.dark === "y" ? "dk" : "";
     want = {};
     for (var i = 0; i < KEYS.length; i++) if (s[KEYS[i]] !== undefined) want[KEYS[i]] = s[KEYS[i]];
     noServer = false;

@@ -33,7 +33,9 @@ The **KT4 Patches** app lists every change as a Yes / No switch with an explanat
    `documents/KT4 Patches.sh` and the folder `documents/kt4patches`.
 3. On the Kindle, open the Library and tap **KT4 Patches**. (Your jailbreak runs `.sh` items in the Library as
    root; the Universal Hotfix sets this up.)
-4. Each page starts at what is installed now. Pick Yes or No, then tap **Build**. It shows what will change,
+4. Each page starts at what is installed now. Your choice is the **white** button with a check mark, in light and
+   dark mode. Tap the other one to change it. Then tap **Build**. The Build page always has a Build button: with nothing
+   changed, **Build anyway** re-applies your current settings with the latest version. It shows what will change,
    then:
    1. gets the latest installer from this repository's latest release (over Wi-Fi; without Wi-Fi it uses the copy
       inside the app),
