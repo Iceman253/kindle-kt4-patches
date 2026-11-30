@@ -8,8 +8,8 @@
 #   sh install.sh --remove-all puts every file this changed back to stock
 #   sh install.sh --state      current settings as key=value lines (for the KT4 Patches app)
 #   sh install.sh --apply KEY=y|n ...   no questions: the given answers (used by the KT4 Patches app). Keys: home bar
-#                              library store metrics framework trim goodreads audible darkfix dark koplugin konight
-#                              koboot nobackup. A key left out takes the answer that keeps the current setting.
+#                              library store metrics framework trim goodreads audible dark koplugin konight koboot
+#                              nobackup (darkfix: old name, still accepted). A key left out takes the answer that keeps the current setting.
 #
 # Every Amazon file it changes is first checked against the checksum of the stock 5.18.1.1.1 file and saved to
 # /var/local/kt4-patches/backup. Patched files are rebuilt on the Kindle from that file (no firmware code ships).
@@ -39,7 +39,9 @@ case "${1:-}" in
                 *) echo "unknown key: $k"; exit 1 ;; esac
             case "$v" in y|n) ;; *) echo "$k: answer y or n"; exit 1 ;; esac
             eval "ANS_$k=$v"
-        done ;;
+        done
+        # "darkfix" was a separate question before; dark mode and its fix are one now. darkfix=n alone = dark off.
+        [ -z "${ANS_dark:-}" ] && [ "${ANS_darkfix:-}" = n ] && ANS_dark=n ;;
     "") ;;
     *) sed -n '2,16p' "$0"; exit 1 ;;
 esac
@@ -312,42 +314,39 @@ dark_on() { [ "$(get-dynconf-value winmgr.colorinverse.pref 2>/dev/null)" = Y8IN
 darkmode_menu() {
     m=$(md5 $DM_F)
     if [ "$m" = $DM_NEW ] || [ -f $DM_CONF ]; then st=on; elif [ "$m" = $DM_STOCK ]; then st=off; else st=unknown; fi
-    say ""; say "== Dark mode fix: $(case $st in on) echo installed;; off) echo stock;; *) echo "liblab126IGL changed by something else (left alone)";; esac); dark mode is $(dark_on && echo on || echo off)"
+    say ""; say "== Dark mode: $(dark_on && echo on || echo off); dark mode fix $(case $st in on) echo installed;; off) echo "not installed";; *) echo "unknown: liblab126IGL changed by something else (left alone)";; esac)"
     [ $st = unknown ] && return
-    fresh=0
-    if ask darkfix y n "Fix dark mode (use the normal screen waveforms; this model has no night ones) and keep it on after a restart?"; then
-        if [ $st = on ] && [ "$m" = $DM_NEW ] && cmp -s "$P/darkmode/kt4p-darkmode.conf" $DM_CONF; then
-            say "   unchanged"
-        else
+    # One question: dark mode needs the fix on this model (it has no night-mode screen waveforms), and the fix is
+    # only for dark mode. Yes = fix + dark mode on; No = light mode, fix back to stock.
+    def=n; [ $st = on ] && dark_on && def=y
+    if ask dark $def n "Dark mode? (white text on black; installs the fix this model needs for it, and keeps it on after a restart)"; then
+        fresh=0
+        if [ $st = on ] && [ "$m" = $DM_NEW ] && cmp -s "$P/darkmode/kt4p-darkmode.conf" $DM_CONF; then :; else
             [ "$m" = $DM_NEW ] || { patch_file $DM_F liblab126IGL.so.1.0 $DM_STOCK "$P/darkmode/liblab126IGL.ktd" $DM_NEW; fresh=1; }
             put "$P/darkmode/kt4p-darkmode.conf" $DM_CONF
             rootro; RESTART=1; CHANGED=1
-            say "   dark mode fix installed (takes effect after a restart)"
+            say "   dark mode fix installed"
         fi
-        if ask dark $(dark_on && echo y || echo n) n "  Turn dark mode on? (white text on black)"; then
-            dark_on && { say "   dark mode stays on"; return; }
-            set-dynconf-value winmgr.colorinverse.pref Y8INV
-            if [ $fresh = 1 ]; then
-                say "   dark mode turns on after the restart"
-            else
-                lipc-set-prop com.lab126.winmgr epdcMode Y8INV 2>/dev/null; say "   dark mode on"
-            fi
-            CHANGED=1
+        if dark_on; then
+            say "   dark mode stays on"
         else
-            dark_on || { say "   dark mode stays off"; return; }
+            set-dynconf-value winmgr.colorinverse.pref Y8INV
+            if [ $fresh = 1 ]; then say "   dark mode comes on after the restart"
+            else lipc-set-prop com.lab126.winmgr epdcMode Y8INV 2>/dev/null; say "   dark mode on"; fi
+            CHANGED=1
+        fi
+    else
+        if dark_on; then
             set-dynconf-value winmgr.colorinverse.pref Y8
             lipc-set-prop com.lab126.winmgr epdcMode Y8 2>/dev/null; say "   dark mode off"; CHANGED=1
         fi
-    else
-        [ $st = off ] && { say "   unchanged"; return; }
-        rootrw; rm -f $DM_CONF
-        unpatch_file $DM_F liblab126IGL.so.1.0 $DM_STOCK
-        rootro; RESTART=1; CHANGED=1
-        say "   stock dark mode restored (after a restart)"
-        if dark_on; then
-            set-dynconf-value winmgr.colorinverse.pref Y8
-            lipc-set-prop com.lab126.winmgr epdcMode Y8 2>/dev/null; say "   dark mode turned off (it needs the fix on this model)"
+        if [ $st = on ]; then
+            rootrw; rm -f $DM_CONF
+            unpatch_file $DM_F liblab126IGL.so.1.0 $DM_STOCK
+            rootro; RESTART=1; CHANGED=1
+            say "   dark mode fix removed (stock screen library after a restart)"
         fi
+        [ $CHANGED = 1 ] || say "   unchanged"
     fi
 }
 
@@ -555,7 +554,7 @@ if [ $MODE = status ]; then
     echo "Usage metrics:      $(case $(metrics_state) in on) echo "turned off";; off) echo stock;; *) echo unknown;; esac)"
     echo "Goodreads:          $(hosts_has goodreads && echo blocked || echo allowed)"
     echo "Audible:            $(hosts_has audible && echo blocked || echo allowed)"
-    m=$(md5 $DM_F); echo "Dark mode fix:      $( [ "$m" = $DM_NEW ] && echo installed || { [ "$m" = $DM_STOCK ] && echo stock || echo unknown; }) (dark mode $(dark_on && echo on || echo off))"
+    m=$(md5 $DM_F); echo "Dark mode:          $(dark_on && echo on || echo off) (fix $( [ "$m" = $DM_NEW ] && echo installed || { [ "$m" = $DM_STOCK ] && echo "not installed" || echo "unknown: library changed by something else"; }))"
     echo "Framework patch:    $( [ $(framework_state) = on ] && echo "installed$( [ -s $FWK/exclude-services ] && echo ", services trimmed")$( grep -q " $FW_JAR " /proc/mounts && echo ", loaded")" || echo "not installed")"
     if [ -d /mnt/us/koreader/plugins ]; then
         echo "KOReader plugin:    $( [ -d $KO_DIR ] && echo installed || echo "not installed")"

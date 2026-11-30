@@ -67,7 +67,7 @@ Other ways to run it:
 | `sh kt4-patches-1.0.0.sh --defaults` | No questions; takes the recommended answers. |
 | `sh kt4-patches-1.0.0.sh --remove-all` | Puts every file it changed back to stock. |
 | `sh kt4-patches-1.0.0.sh --state` | The current settings as `key=value` lines (used by the app). |
-| `sh kt4-patches-1.0.0.sh --apply KEY=y\|n ...` | No questions; the given answers (used by the app). Keys: `home bar library store metrics framework trim goodreads audible darkfix dark koplugin konight koboot nobackup`. A key left out keeps its current setting. |
+| `sh kt4-patches-1.0.0.sh --apply KEY=y\|n ...` | No questions; the given answers (used by the app). Keys: `home bar library store metrics framework trim goodreads audible dark koplugin konight koboot nobackup`. A key left out keeps its current setting. |
 
 Before it changes anything, the script saves every file it may touch to
 `/mnt/us/kt4-patches-backups/before-DATE.tar.gz` (the last 5 are kept). If the USB storage doesn't have enough
@@ -87,8 +87,7 @@ to `kt4-patches.log` on the USB storage, and the stock files are kept in `/var/l
 | **Turn off usage metrics?** | Yes | Stops the metrics/diagnostics daemons (fastmetrics, logmgr, acedropboxd, minervad, minervaproxy, minerva_service), blocks their servers in `/etc/hosts`, and patches `libmetrics.so` so the ~30 programs that use it skip building reports. A small stand-in answers for minervad; without it `cmd` crashes after every Wi-Fi reconnect. |
 | **Allow Goodreads?** | Yes | No = block `kca.amazon.com`, the server the Goodreads features use (Want to Read shelf, ratings). |
 | **Allow Audible?** | Yes | No = block Audible's own servers and CDN in `/etc/hosts`. With the framework patch, its offer pages on Amazon's shared servers are also blocked by URL; a hostname block there would also stop book downloads. |
-| **Fix dark mode?** | Yes | This model has no "night" screen waveforms. The fix makes dark mode use the normal ones (`liblab126IGL.so`), and turns dark mode back on after a restart if it was on. |
-| … Turn dark mode on? | Your current setting | Only asked with the fix. Switches dark mode (white text on black) on or off. If the fix was just installed, dark mode comes on after the restart. Removing the fix also turns dark mode off. |
+| **Dark mode?** | Your current setting | Yes = dark mode (white text on black) on, and kept on after a restart. This model has no "night" screen waveforms, so Yes also installs the fix that makes dark mode use the normal ones (`liblab126IGL.so`). No = light mode, and that library goes back to stock. If the fix was just installed, dark mode comes on after the restart. |
 | **Patch the Java framework?** (advanced) | No | Adds a few classes to the framework (`kaf.jar`, loaded through a bind mount; the file on the root filesystem is untouched). Its metrics calls do nothing, and the `X-ADP-LTO` (time-zone) header is sent as 0. Also adds an optional block list and request log. If the framework fails to start twice in a row with it, the stock framework is used automatically. |
 | … Also turn off 6 framework services? | No | Prime Reading/Read Now offers, upsell, cloud messaging, software version reporting, UI test bridge. Skip this if you use Kindle Unlimited or Prime Reading. |
 | **KOReader Kindle-style home screen?** (only if KOReader is installed) | No | Installs `kindlehome.koplugin`: a cover grid with a scroll bar and a search bar for the current folder. It can be switched back to KOReader's classic view from its menu. |

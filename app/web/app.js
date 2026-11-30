@@ -24,10 +24,8 @@ var OPTS = {
         d: "Want to Read shelf, ratings, Goodreads in book details. No = blocked." },
     audible: { t: "Allow Audible", s: "Audible allowed",
         d: "Audiobooks over Bluetooth, Audible offers. No = blocked." },
-    darkfix: { t: "Fix dark mode", s: "Dark mode fix", r: 1,
-        d: "This model has no night-mode screen waveforms; the fix makes dark mode use the normal ones, and keeps dark mode on after a restart." },
-    dark: { t: "Dark mode", s: "Dark mode on",
-        d: "White text on black, for the whole Kindle. Yes also turns on the dark mode fix (Dark mode page), which it needs." },
+    dark: { t: "Dark mode", s: "Dark mode", r: 1,
+        d: "White text on black, for the whole Kindle, and it stays on after a restart. This model has no night-mode screen waveforms, so Yes also installs the small fix that makes dark mode use the normal ones. No: light mode, and the screen library goes back to stock." },
     koplugin: { t: "Kindle-style home screen in KOReader", s: "KOReader home screen plugin",
         d: "A cover grid and search bar for KOReader’s file browser. Can be switched off in KOReader." },
     konight: { t: "KOReader follows its own Night mode", s: "KOReader follows its own Night mode",
@@ -35,11 +33,11 @@ var OPTS = {
     koboot: { t: "Start straight into KOReader", s: "Start straight into KOReader", r: 1,
         d: "Yes: the Kindle starts in KOReader, and Amazon’s interface and Java framework don’t load at all. Because none of it is loaded, opening the Kindle interface (by exiting KOReader) is slow: about a minute, as it starts from scratch. The next restart goes to KOReader again. No: the normal Kindle interface." }
 };
-var KEYS = ["home", "bar", "library", "store", "metrics", "framework", "trim", "goodreads", "audible", "darkfix", "dark",
+var KEYS = ["home", "bar", "library", "store", "metrics", "framework", "trim", "goodreads", "audible", "dark",
             "koplugin", "konight", "koboot"];
 var RECOMMENDED = { home: "y", bar: "y", library: "y", store: "y", metrics: "y", goodreads: "y", audible: "y",
-                    darkfix: "y", konight: "y" };
-var PAGES = ["about", "home", "privacy", "services", "display", "koreader", "build"];
+                    konight: "y" };
+var PAGES = ["about", "home", "privacy", "services", "koreader", "build"];
 
 var cur = null, want = {}, page = 0;
 var stateTok = "", stateTimer = null, stateTries = 0;
@@ -75,7 +73,7 @@ function blocked(k) {   // reason the option can't be changed, or ""
     if (k === "metrics" && cur.metrics_ok !== "1") return "The metrics library was changed by something else, so this is left alone.";
     if ((k === "framework" || k === "trim") && cur.framework_ok !== "1")
         return "This Kindle’s framework isn’t the stock 5.18.1.1.1 one, so this can’t be installed.";
-    if ((k === "darkfix" || k === "dark") && cur.darkfix_ok !== "1") return "The display library was changed by something else, so this is left alone.";
+    if (k === "dark" && cur.darkfix_ok !== "1") return "The display library was changed by something else, so this is left alone.";
     if (k === "koboot" && cur.koboot_conflict === "1")
         return "Another KOReader autostart is installed (e.g. the KOReader-on-boot extension). Turn that off first.";
     return "";
@@ -162,10 +160,6 @@ function pageHtml(id) {
         else
             h += "<b>Note:</b> their usage reporting is only fully stripped with <b>both</b> ‘Turn off usage metrics’ and the framework patch on (Privacy page). Without the framework patch, Audible sends listening statistics when an audiobook plays.";
         h += "</div>" + LEGEND + optHtml("goodreads") + optHtml("audible");
-    } else if (id === "display") {
-        h += "<h2>Dark mode</h2>" + LEGEND + optHtml("darkfix");
-        h += '<p class="small">Dark mode itself is switched on or off on the Home screen page' +
-             (want.darkfix === "n" && cur.dark === "y" ? "; without the fix it is turned off." : ".") + "</p>";
     } else if (id === "koreader") {
         h += "<h2>KOReader</h2>";
         if (cur.koreader !== "y") h += "<p>KOReader isn’t installed, so there is nothing to set here.</p>";
@@ -176,7 +170,7 @@ function pageHtml(id) {
     return h;
 }
 function titleOf(id) {
-    return { home: "Home screen", privacy: "Privacy", services: "Goodreads and Audible", display: "Dark mode", koreader: "KOReader", build: "Build" }[id] || "";
+    return { home: "Home screen", privacy: "Privacy", services: "Goodreads and Audible", koreader: "KOReader", build: "Build" }[id] || "";
 }
 function loadingText() {
     if (noServer) return "The app’s helper isn’t running (it stops after 2 hours). Close this and open KT4 Patches from the Library again.";
@@ -237,8 +231,6 @@ function pick(k, v) {
     if (building || !cur || blocked(k)) return;
     want[k] = v;
     if (k === "bar" && v === "y") want.library = "y";
-    if (k === "dark" && v === "y" && !blocked("darkfix")) want.darkfix = "y";   // dark mode needs the fix
-    if (k === "darkfix" && v === "n") want.dark = "n";
     render();
 }
 function recommended() {
@@ -305,6 +297,7 @@ window.kt4State = function (s) {
     cur = s; recPicked = false; beforeRec = null;
     document.body.className = s.dark === "y" ? "dk" : "";
     want = {};
+    if (s.darkfix !== "y") s.dark = "n";   // dark mode counts as set up only with its fix (Yes installs it)
     for (var i = 0; i < KEYS.length; i++) if (s[KEYS[i]] !== undefined) want[KEYS[i]] = s[KEYS[i]];
     noServer = false;
     if (s.busy === "1") {   // a build is still running (the app was reopened): show its progress
