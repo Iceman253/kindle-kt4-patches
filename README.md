@@ -24,9 +24,32 @@ home screen plugin for KOReader. One installer script runs on the Kindle and ask
 > 5.18.1.1.1 file, and it backs up every file before changing it. Still, this changes system files: use it at
 > your own risk.
 
-## Install
+## Install with the app (no terminal needed)
 
-1. Download `kt4-patches-1.0.0.sh` from [Releases](../../releases/latest).
+The **KT4 Patches** app lists every change as a Yes / No switch with an explanation, and has a **Build** button.
+
+1. Download `kt4-patches-app-1.0.0.zip` from [Releases](../../releases).
+2. Unzip it onto the Kindle's USB storage (the folder that has `documents` in it). That adds
+   `documents/KT4 Patches.sh` and the folder `documents/kt4patches`.
+3. On the Kindle, open the Library and tap **KT4 Patches**. (Your jailbreak runs `.sh` items in the Library as
+   root; the Universal Hotfix sets this up.)
+4. Each page starts at what is installed now. Pick Yes or No, then tap **Build**. It shows what will change,
+   then:
+   1. gets the latest installer from this repository's latest release (over Wi-Fi; without Wi-Fi it uses the copy
+      inside the app),
+   2. saves the full backup (below), and stops without changing anything if there isn't room for it,
+   3. applies your choices, showing the log as it goes,
+   4. restarts the Kindle if one of the changes needs it.
+
+How the app works: the Library item runs as root. It starts a tiny local server (busybox `tcpsvd`, listening on
+`127.0.0.1` only) and makes a random secret for that session that only the app's own folder holds. The app page
+asks that server for the current settings and sends it the Yes/No answers. The server accepts nothing else: no
+free-form commands, every value is checked against a fixed list, and it stops after 2 hours. The work itself is the
+same installer as below, run with `--apply`.
+
+## Install from a terminal
+
+1. Download `kt4-patches-1.0.0.sh` from [Releases](../../releases).
 2. Copy it to the Kindle's USB storage, next to the `documents` folder (that is `/mnt/us` on the Kindle).
 3. Open a root shell on the Kindle (kterm, or SSH) and run:
    ```sh
@@ -41,6 +64,8 @@ Other ways to run it:
 | `sh kt4-patches-1.0.0.sh --status` | Shows what is installed. Changes nothing. |
 | `sh kt4-patches-1.0.0.sh --defaults` | No questions; takes the recommended answers. |
 | `sh kt4-patches-1.0.0.sh --remove-all` | Puts every file it changed back to stock. |
+| `sh kt4-patches-1.0.0.sh --state` | The current settings as `key=value` lines (used by the app). |
+| `sh kt4-patches-1.0.0.sh --apply KEY=y\|n ...` | No questions; the given answers (used by the app). Keys: `home bar library store metrics framework trim goodreads audible darkfix dark koplugin konight koboot nobackup`. A key left out keeps its current setting. |
 
 Before it changes anything, the script saves every file it may touch to
 `/mnt/us/kt4-patches-backups/before-DATE.tar.gz` (the last 5 are kept). If the USB storage doesn't have enough
@@ -66,7 +91,7 @@ to `kt4-patches.log` on the USB storage, and the stock files are kept in `/var/l
 | … Also turn off 6 framework services? | No | Prime Reading/Read Now offers, upsell, cloud messaging, software version reporting, UI test bridge. Skip this if you use Kindle Unlimited or Prime Reading. |
 | **KOReader Kindle-style home screen?** (only if KOReader is installed) | No | Installs `kindlehome.koplugin`: a cover grid with a scroll bar and a search bar for the current folder. It can be switched back to KOReader's classic view from its menu. |
 | **KOReader: follow its own Night mode?** (only with KOReader) | Yes | Installs the KOReader user patch `2-kt4p-nightmode.lua`. On this model, KOReader's Night mode and the Kindle's dark mode use the same hardware switch, so KOReader could come up dark (or light) just because of the Kindle's setting. With the patch, KOReader always starts in its own Night mode choice and hands the Kindle back its own dark/light mode when it closes. |
-| **Start straight into KOReader?** (only with KOReader) | No | Yes = the Kindle boots directly into KOReader: Amazon's Java framework is skipped at boot (the firmware's own `DONT_START_FRAMEWORK` switch). Exiting KOReader opens the stock interface, and the next restart goes to KOReader again. Holding the power button in KOReader shows a Power dialog (Restart / Screen off), and a small stand-in lets the power button and sleep work without the framework. If KOReader is missing or crashes 3 times in a row, the stock interface starts. No = the stock Kindle interface. It won't install over another KOReader autostart (such as the KOReader-on-boot extension). |
+| **Start straight into KOReader?** (only with KOReader) | No | Yes = the Kindle boots directly into KOReader: Amazon's Java framework is skipped at boot (the firmware's own `DONT_START_FRAMEWORK` switch). Exiting KOReader opens the stock interface, and the next restart goes to KOReader again. Holding the power button in KOReader shows a Power dialog (Restart / Screen off), and a small stand-in lets the power button and sleep work without the framework. **Because none of Amazon's interface is loaded, getting to it (exiting KOReader) is slow: about a minute, as it starts from scratch.** If KOReader is missing or crashes 3 times in a row, the stock interface starts. No = the stock Kindle interface. It won't install over another KOReader autostart (such as the KOReader-on-boot extension). |
 
 Before the Goodreads and Audible questions, the installer shows what is already stripped from their connections,
 based on your other answers. With usage metrics off, no usage reports are built or sent. With the framework patch,
@@ -111,12 +136,23 @@ All on the maintainer's Kindle 10th generation (2019, KT4), firmware 5.18.1.1.1,
   home-screen patches. Sync, book downloads, "Remove from library" and Goodreads kept working. The framework
   fail-safe was tested by making the framework fail to start: after two tries it came up stock.
 
-Still being tested with the installer itself:
-- the framework patch loading from its new location after a restart;
-- changing answers on a second run;
+- **Changed answers:** a later run with different answers switched the home layout, turned the service trim off,
+  allowed Goodreads and Audible, turned dark mode on (checked on the screen's hardware inversion flag), and
+  installed the KOReader Night mode patch. After a restart the framework patch loaded from its new location.
+- **Start straight into KOReader:** after a restart the Kindle came up in KOReader with no Java framework running;
+  the power button and sleep worked, and KOReader
+  started in its own Night mode setting (both light and dark). Exiting KOReader brought up the stock interface in
+  about 50 seconds, with its sleep screen working.
+- **The app:** every page was shown on the Kindle. Through its local server it read the settings, blocked
+  Goodreads and then allowed it again (backup first, no restart needed), and fell back to its own installer copy
+  when there was nothing to download. The server refused requests without the session secret, wrong answers, and
+  an attempt to add a shell command.
+
+Still being tested:
 - `--remove-all`;
 - `--defaults`;
-- turning dark mode on, and its re-apply after a reboot.
+- the app's automatic restart after a build that needs one;
+- tapping through the app's pages and switches by hand (so far shown and driven over SSH).
 
 This list will be updated.
 

@@ -1,0 +1,84 @@
+#!/bin/sh
+# appd.sh (kt4-patches, written by Claude) - does the work for the KT4 Patches app, as root (run by http.sh):
+#   appd.sh state TOKEN                 prints kt4State({...}): the current settings
+#   appd.sh build TOKEN KEY=y|n ...     downloads the latest installer (or uses the one that came with the app), then
+#                                       backs up + applies the answers (install.sh --apply); progress goes to
+#                                       $A/progress.js; restarts the Kindle at the end if a change needs it
+A=/var/local/kt4-patches/app
+URL=https://github.com/Iceman253/kindle-kt4-patches/releases/latest/download/kt4-patches.sh
+LOCK=/tmp/kt4p-app.lock
+act=$1; tok=$2
+[ $# -ge 2 ] && shift 2
+case "$tok" in ""|*[!0-9]*) exit 1 ;; esac
+
+# JSON string from a line of text (control characters dropped)
+jstr() { printf '"%s"' "$(printf '%s' "$1" | tr -d '\000-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"; }
+ver_of() { sed -n '2s/^# kt4-patches \([0-9][0-9.]*\) .*/\1/p' "$1" 2>/dev/null; }
+# vge A B: version A >= version B
+vge() { awk -v a="$1" -v b="$2" 'BEGIN { n = split(a, x, "."); m = split(b, y, "."); k = n > m ? n : m
+    for (i = 1; i <= k; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 } exit 0 }'; }
+valid() { [ -s "$1" ] && head -1 "$1" | grep -q '^#!/bin/sh' && grep -q '^__PAYLOAD__$' "$1" && [ -n "$(ver_of "$1")" ]; }
+# the newest installer we have: downloaded earlier, or the one that came with the app
+pick() {
+    if valid $A/latest.sh && { ! valid $A/installer || vge "$(ver_of $A/latest.sh)" "$(ver_of $A/installer)"; }; then
+        echo $A/latest.sh
+    else
+        echo $A/installer
+    fi
+}
+
+case $act in
+state)
+    inst=$(pick)
+    src=bundled; [ $inst = $A/latest.sh ] && src=downloaded
+    # don't unpack the installer while a build is using it
+    if [ -d $LOCK ]; then out="busy=1"; else out=$(sh $inst --state 2>/dev/null); fi
+    printf 'kt4State({"token":"%s","source":"%s","busy":"%s"' "$tok" $src "$( [ -d $LOCK ] && echo 1 || echo 0)"
+    echo "$out" | grep -E '^[a-z_]+=[A-Za-z0-9._-]*$' | grep -v '^busy=' | while IFS='=' read -r k v; do printf ',"%s":"%s"' "$k" "$v"; done
+    echo '});'
+    ;;
+build)
+    mkdir $LOCK 2>/dev/null || exit 0
+    trap 'rmdir $LOCK 2>/dev/null' EXIT
+    LOGF=$A/build.log
+    : > $LOGF
+    # prog STAGE DONE RESULT
+    prog() {
+        {
+            printf 'kt4Progress({"token":"%s","stage":"%s","done":%s,"result":"%s","log":[' "$tok" "$1" "$2" "$3"
+            grep -v '^KT4P_RESULT' $LOGF | tail -n 60 | { f=1; while IFS= read -r l; do [ $f = 1 ] || printf ','; f=0; jstr "$l"; done; }
+            echo ']});'
+        } > $A/progress.js.tmp && mv -f $A/progress.js.tmp $A/progress.js
+    }
+    log() { echo "$*" >> $LOGF; }
+    prog download 0 ""
+    log "Getting the latest version from GitHub..."
+    rm -f $A/dl.sh
+    if curl -fsSL --connect-timeout 20 --max-time 180 -o $A/dl.sh "$URL" 2>/dev/null && valid $A/dl.sh; then
+        mv -f $A/dl.sh $A/latest.sh
+        log "Downloaded version $(ver_of $A/latest.sh)."
+    else
+        rm -f $A/dl.sh
+        log "Couldn't download it (no Wi-Fi, or no release yet). Using the version that came with the app."
+    fi
+    inst=$(pick)
+    log "Installer version $(ver_of $inst)."
+    log ""
+    prog install 0 ""
+    sh $inst --apply "$@" >> $LOGF 2>&1 &
+    pid=$!
+    while kill -0 $pid 2>/dev/null; do prog install 0 ""; sleep 2; done
+    wait $pid; rc=$?
+    res=$(sed -n 's/^KT4P_RESULT //p' $LOGF | tail -1)
+    case "$rc:$res" in
+        *nospace*) prog done 1 nospace ;;
+        0:*restart=1*)
+            prog restart 1 restart
+            sleep 12; sync; reboot ;;
+        0:*changed=0*) prog done 1 nochange ;;
+        0:*) prog done 1 ok ;;
+        *) prog done 1 error ;;
+    esac
+    ;;
+esac
+exit 0

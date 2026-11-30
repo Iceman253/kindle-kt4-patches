@@ -1,0 +1,319 @@
+/* KT4 Patches app (kt4-patches, written by Claude). Runs in the Kindle's own web app engine (mesquite).
+ * It can't run anything itself: it asks the app's local server (started by "KT4 Patches.sh", 127.0.0.1 only) through
+ * <script> requests that carry this session's secret (session.js: KT4_PORT, KT4_SECRET). Plain ES5 for the Kindle's
+ * old WebKit. */
+/* the Kindle API object: looked up at each use (its parts are filled in after the page loads) */
+function KK() { return window.kindle || (window.top && window.top.kindle) || null; }
+
+var OPTS = {
+    home: { t: "Patch the home screen", s: "Home screen patch",
+        d: "Removes ads and recommendations from the home screen, and the ‘register your Kindle’ and ‘collection not synced’ pop-ups." },
+    bar: { t: "Hide the bottom Home / Library bar", s: "Bottom bar hidden",
+        d: "The Library gets the whole screen, and the Kindle always opens the Library." },
+    library: { t: "Open the Library instead of Home", s: "Opens the Library",
+        d: "At start and with the Home button." },
+    store: { t: "Remove the store button", s: "Store button removed",
+        d: "The cart button goes, and the ‘Search Kindle’ bar gets wider." },
+    metrics: { t: "Turn off usage metrics", s: "Usage metrics off", r: 1,
+        d: "Stops Amazon’s metrics and diagnostics programs, blocks their servers and makes the metrics library do nothing. Reading, syncing and downloads keep working." },
+    framework: { t: "Patch the Java framework (advanced)", s: "Framework patch", r: 1,
+        d: "The framework’s own metrics do nothing, device details are scrubbed from Amazon requests, and Audible’s listening statistics are refused. Goes back to stock by itself if the framework fails to start twice." },
+    trim: { t: "Also turn off 6 framework services", s: "6 framework services off", r: 1,
+        d: "Prime Reading / Read Now offers, upsell, cloud messaging, version reporting, UI test bridge. Leave this on No if you use Kindle Unlimited or Prime Reading." },
+    goodreads: { t: "Allow Goodreads", s: "Goodreads allowed",
+        d: "Want to Read shelf, ratings, Goodreads in book details. No = blocked." },
+    audible: { t: "Allow Audible", s: "Audible allowed",
+        d: "Audiobooks over Bluetooth, Audible offers. No = blocked." },
+    darkfix: { t: "Fix dark mode", s: "Dark mode fix", r: 1,
+        d: "This model has no night-mode screen waveforms; the fix makes dark mode use the normal ones, and keeps dark mode on after a restart." },
+    dark: { t: "Dark mode on", s: "Dark mode on",
+        d: "White text on black." },
+    koplugin: { t: "Kindle-style home screen in KOReader", s: "KOReader home screen plugin",
+        d: "A cover grid and search bar for KOReader’s file browser. Can be switched off in KOReader." },
+    konight: { t: "KOReader follows its own Night mode", s: "KOReader follows its own Night mode",
+        d: "KOReader’s Night mode and the Kindle’s dark mode share one hardware switch on this model. With this, KOReader always starts in its own Night mode setting and gives the Kindle back its own dark/light mode when it closes." },
+    koboot: { t: "Start straight into KOReader", s: "Start straight into KOReader", r: 1,
+        d: "Yes: the Kindle starts in KOReader, and Amazon’s interface and Java framework don’t load at all. Because none of it is loaded, opening the Kindle interface (by exiting KOReader) is slow: about a minute, as it starts from scratch. The next restart goes to KOReader again. No: the normal Kindle interface." }
+};
+var KEYS = ["home", "bar", "library", "store", "metrics", "framework", "trim", "goodreads", "audible", "darkfix", "dark",
+            "koplugin", "konight", "koboot"];
+var RECOMMENDED = { home: "y", bar: "y", library: "y", store: "y", metrics: "y", goodreads: "y", audible: "y",
+                    darkfix: "y", konight: "y" };
+var PAGES = ["about", "home", "privacy", "services", "display", "koreader", "build"];
+
+var cur = null, want = {}, page = 0;
+var stateTok = "", stateTimer = null, stateTries = 0;
+var building = false, buildTok = null, progTimer = null, lastProg = null;
+
+function $(id) { return document.getElementById(id); }
+function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+function token() { return String(Math.floor(Math.random() * 900000000) + 100000000); }
+var noServer = false;
+/* call("state", "t=123") loads http://127.0.0.1:PORT/state?s=SECRET&t=123 as a script; its answer calls back */
+function call(path, args, onerror) {
+    if (typeof KT4_PORT === "undefined") { noServer = true; render(); return; }
+    var sc = document.createElement("script");
+    sc.src = "http://127.0.0.1:" + KT4_PORT + "/" + path + "?s=" + KT4_SECRET + "&" + args + "&_=" + new Date().getTime();
+    sc.onload = function () { if (sc.parentNode) sc.parentNode.removeChild(sc); };
+    sc.onerror = function () { if (sc.parentNode) sc.parentNode.removeChild(sc); if (onerror) onerror(); };
+    document.body.appendChild(sc);
+}
+
+/* ---- rules ---- */
+function shown(k) {
+    if (!cur) return false;
+    if (k === "bar" || k === "store") return want.home === "y";
+    if (k === "library") return want.home === "y" && want.bar === "n";
+    if (k === "trim") return want.framework === "y";
+    if (k === "dark") return want.darkfix === "y";
+    if (k === "koplugin" || k === "konight" || k === "koboot") return cur.koreader === "y";
+    return true;
+}
+function blocked(k) {   // reason the option can't be changed, or ""
+    if (!cur) return "";
+    if ((k === "home" || k === "bar" || k === "library" || k === "store") && cur.home_ok !== "1")
+        return "The home app file was changed by something else, so this is left alone.";
+    if (k === "metrics" && cur.metrics_ok !== "1") return "The metrics library was changed by something else, so this is left alone.";
+    if ((k === "framework" || k === "trim") && cur.framework_ok !== "1")
+        return "This Kindle’s framework isn’t the stock 5.18.1.1.1 one, so this can’t be installed.";
+    if ((k === "darkfix" || k === "dark") && cur.darkfix_ok !== "1") return "The display library was changed by something else, so this is left alone.";
+    if (k === "koboot" && cur.koboot_conflict === "1")
+        return "Another KOReader autostart is installed (e.g. the KOReader-on-boot extension). Turn that off first.";
+    return "";
+}
+function changes() {
+    var out = [];
+    if (!cur) return out;
+    for (var i = 0; i < KEYS.length; i++) {
+        var k = KEYS[i];
+        if (!shown(k) || blocked(k)) continue;
+        if (want[k] !== cur[k] || (cur.home === "n" && want.home === "y" && (k === "bar" || k === "library" || k === "store"))) {
+            if (k === "library" && want.bar === "y") continue;
+            out.push({ k: k, v: want[k] });
+        }
+    }
+    if (want.darkfix === "n" && cur.darkfix === "y" && cur.dark === "y") out.push({ k: "dark", v: "n" });
+    return out;
+}
+function needsRestart(ch) {
+    for (var i = 0; i < ch.length; i++) if (OPTS[ch[i].k].r) return true;
+    return false;
+}
+
+/* ---- rendering ---- */
+function optHtml(k, sub) {
+    var why = blocked(k), v = want[k];
+    var h = '<div class="opt' + (sub ? " sub" : "") + '"><div class="row"><div class="title">' + esc(OPTS[k].t) + "</div>";
+    h += '<div class="yn' + (why ? " disabled" : "") + '">';
+    h += '<button class="' + (v === "y" ? "sel" : "") + '" onclick="pick(\'' + k + '\',\'y\')">Yes</button>';
+    h += '<button class="' + (v === "n" ? "sel" : "") + '" onclick="pick(\'' + k + '\',\'n\')">No</button></div></div>';
+    h += '<div class="desc">' + esc(OPTS[k].d) + "</div>";
+    if (why) h += '<div class="why">' + esc(why) + "</div>";
+    else if (cur && cur[k] !== undefined && want[k] !== cur[k]) h += '<div class="changed">Changed: now ' + (cur[k] === "y" ? "Yes" : "No") + ", will be " + (v === "y" ? "Yes" : "No") + "</div>";
+    return h + "</div>";
+}
+function pageHtml(id) {
+    var h = "";
+    if (id === "about") {
+        h += "<h1>KT4 Patches</h1>";
+        h += '<p class="small">For a <b>jailbroken</b> Kindle 10th generation (2019, “KT4”) on firmware <b>5.18.1.1.1</b>.' +
+             (cur ? " Installer " + esc(cur.version) + (cur.source === "downloaded" ? " (downloaded)" : " (came with the app)") + "." : "") + "</p>";
+        h += "<p>Pick Yes or No for each change on the next pages, then tap <b>Build</b>. Build:</p><ol>" +
+             "<li>gets the latest version from GitHub (over Wi-Fi; without it, it uses the copy that came with the app),</li>" +
+             "<li>saves a full backup of every file it may change to <b>kt4-patches-backups</b> on the Kindle’s storage (and stops if there isn’t room),</li>" +
+             "<li>applies your choices (No puts that part back to stock),</li>" +
+             "<li>restarts the Kindle if a change needs it.</li></ol>";
+        h += '<p class="small">Nothing from Amazon’s firmware is included: patched files are rebuilt on your Kindle from its own copies. ' +
+             "Every pick starts at what is installed now.</p>";
+        h += '<p class="small"><b>Written entirely by AI</b> (Claude), and tested on one Kindle 10th gen on 5.18.1.1.1. Use at your own risk. ' +
+             "Home-screen patches build on KPP_Patch by Sighery and notmarek. github.com/Iceman253/kindle-kt4-patches</p>";
+        h += '<button id="bigbtn" class="dim" onclick="recommended()">Pick the recommended settings</button>';
+        if (!cur) h += '<p class="status" id="loading">' + esc(loadingText()) + "</p>";
+        return h;
+    }
+    if (!cur && id !== "build") return "<h2>" + esc(titleOf(id)) + '</h2><p class="status">' + esc(loadingText()) + "</p>";
+    if (id === "home") {
+        h += "<h2>Home screen</h2>" + optHtml("home");
+        if (shown("bar")) h += optHtml("bar", 1);
+        if (shown("library")) h += optHtml("library", 1);
+        if (shown("store")) h += optHtml("store", 1);
+        if (want.home === "n") h += '<p class="small">No = Amazon’s stock home screen.</p>';
+    } else if (id === "privacy") {
+        h += "<h2>Privacy</h2>" + optHtml("metrics") + optHtml("framework");
+        if (shown("trim")) h += optHtml("trim", 1);
+    } else if (id === "services") {
+        h += "<h2>Goodreads and Audible</h2>";
+        h += '<div class="note">Both sign in with your Amazon account and send what their features need (Goodreads: your shelves and ratings; Audible: which of your books have audiobooks). ';
+        if (want.metrics === "y" && want.framework === "y")
+            h += "With metrics off and the framework patch on, their usage reporting is stripped, including Audible’s listening statistics. Allowing them lets no other Amazon traffic through.";
+        else
+            h += "<b>Note:</b> their usage reporting is only fully stripped with <b>both</b> ‘Turn off usage metrics’ and the framework patch on (Privacy page). Without the framework patch, Audible sends listening statistics when an audiobook plays.";
+        h += "</div>" + optHtml("goodreads") + optHtml("audible");
+    } else if (id === "display") {
+        h += "<h2>Dark mode</h2>" + optHtml("darkfix");
+        if (shown("dark")) h += optHtml("dark", 1);
+        else if (cur.dark === "y") h += '<p class="small">Without the fix, dark mode is turned off.</p>';
+    } else if (id === "koreader") {
+        h += "<h2>KOReader</h2>";
+        if (cur.koreader !== "y") h += "<p>KOReader isn’t installed, so there is nothing to set here.</p>";
+        else h += optHtml("koplugin") + optHtml("konight") + optHtml("koboot");
+    } else if (id === "build") {
+        h += "<h2>Build</h2>" + buildHtml();
+    }
+    return h;
+}
+function titleOf(id) {
+    return { home: "Home screen", privacy: "Privacy", services: "Goodreads and Audible", display: "Dark mode", koreader: "KOReader", build: "Build" }[id] || "";
+}
+function loadingText() {
+    if (noServer) return "The app’s helper isn’t running (it stops after 2 hours). Close this and open KT4 Patches from the Library again.";
+    return "Reading the Kindle’s current settings…";
+}
+function buildHtml() {
+    var h = "";
+    if (building || lastProg) {
+        var p = lastProg;
+        var st = "Starting…";
+        if (p) {
+            if (p.stage === "download") st = "Getting the latest version…";
+            else if (p.stage === "install") st = "Backing up and installing… (don’t turn the Kindle off)";
+            else if (p.result === "restart") st = "Done. The Kindle restarts in a few seconds.";
+            else if (p.result === "ok") st = "Done. No restart needed.";
+            else if (p.result === "nochange") st = "Done. Nothing needed changing.";
+            else if (p.result === "nospace") st = "Stopped: not enough free space for the backup. Nothing was changed. Free some space and try again.";
+            else if (p.result === "error") st = "Something went wrong (see below). Nothing after the error was changed; the backup and the log (kt4-patches.log) are on the Kindle’s storage.";
+        }
+        h += '<p class="status">' + esc(st) + "</p>";
+        var lines = p ? p.log.slice(-20) : [];
+        h += '<div id="log">' + esc(lines.join("\n")) + "</div>";
+        if (p && p.done && p.result !== "restart")
+            h += '<button id="bigbtn" onclick="afterBuild()">Back to the settings</button>';
+        return h;
+    }
+    if (!cur) return '<p class="status">' + esc(loadingText()) + "</p>";
+    var ch = changes();
+    if (!ch.length) {
+        h += "<p>Nothing to change: every pick matches what is installed now. Change something on the earlier pages, or tap ‘Pick the recommended settings’ on the first page.</p>";
+        return h;
+    }
+    h += "<p>These will change:</p><ul class=\"changes\">";
+    for (var i = 0; i < ch.length; i++) h += "<li>" + esc(OPTS[ch[i].k].s) + ": <b>" + (ch[i].v === "y" ? "Yes" : "No") + "</b></li>";
+    h += "</ul>";
+    var rs = needsRestart(ch);
+    h += '<p class="small">First a full backup is saved to kt4-patches-backups. ' +
+         (rs ? "The Kindle restarts at the end (about a minute)." : "No restart is needed for these.") + "</p>";
+    if (cur.free_mb !== undefined && +cur.free_mb < 20) h += '<div class="note">Only ' + esc(cur.free_mb) + " MB free: the backup may not fit, and then nothing is changed.</div>";
+    h += '<button id="bigbtn" onclick="startBuild()">' + (rs ? "Build and restart" : "Build") + "</button>";
+    return h;
+}
+function render() {
+    var c = $("pages"), h = "";
+    for (var i = 0; i < PAGES.length; i++) h += '<div class="page' + (i === page ? " on" : "") + '">' + pageHtml(PAGES[i]) + "</div>";
+    c.innerHTML = h;
+    $("pageno").innerHTML = (page + 1) + " / " + PAGES.length;
+    $("back").className = "navbtn" + (page === 0 || building ? " hidden" : "");
+    $("next").className = "navbtn" + (page === PAGES.length - 1 || building ? " hidden" : "");
+    $("build").className = "navbtn primary" + (page === PAGES.length - 1 ? " hidden" : "");
+}
+
+/* ---- actions ---- */
+function pick(k, v) {
+    if (building || !cur || blocked(k)) return;
+    want[k] = v;
+    if (k === "bar" && v === "y") want.library = "y";
+    render();
+}
+function recommended() {
+    if (!cur || building) return;
+    for (var k in RECOMMENDED) if (!blocked(k)) want[k] = RECOMMENDED[k];
+    page = PAGES.length - 1;
+    render();
+}
+function go(d) {
+    if (building) return;
+    page = Math.max(0, Math.min(PAGES.length - 1, page + d));
+    render();
+}
+function startBuild() {
+    if (building || !cur) return;
+    var args = [];
+    for (var i = 0; i < KEYS.length; i++) if (want[KEYS[i]] === "y" || want[KEYS[i]] === "n") args.push(KEYS[i] + "." + want[KEYS[i]]);
+    buildTok = token();
+    building = true; lastProg = null;
+    render();
+    call("build", "t=" + buildTok + "&a=" + args.join(","), function () { noServer = true; building = false; render(); });
+}
+window.kt4Started = function (t) {
+    if (t === "busy") buildTok = null;   // one was already running: show that one
+    pollProgress();
+};
+function pollProgress() {
+    clearTimeout(progTimer);
+    progTimer = setTimeout(function () {
+        call("progress", "t=0", null);
+        if (building) pollProgress();
+    }, 2000);
+}
+window.kt4Progress = function (p) {
+    if (!p || !building || (buildTok && p.token !== buildTok)) return;
+    var old = lastProg ? lastProg.log.join("\n") + lastProg.stage + lastProg.done : "";
+    lastProg = p;
+    if (p.done) { clearTimeout(progTimer); if (p.result === "restart") building = true; }
+    if (old !== p.log.join("\n") + p.stage + p.done) render();   // e-ink: redraw only when something changed
+};
+function afterBuild() {
+    building = false; lastProg = null; cur = null; page = 0;
+    render();
+    readState();
+}
+function readState() {
+    stateTok = token(); stateTries = 0;
+    clearTimeout(stateTimer);
+    var ask = function () {
+        if (cur && cur.token === stateTok) return;
+        stateTries++;
+        call("state", "t=" + stateTok, function () { noServer = true; render(); });
+        if (stateTries < 4) stateTimer = setTimeout(ask, 20000);   // ask again if no answer (it takes a few seconds)
+    };
+    ask();
+}
+window.kt4State = function (s) {
+    if (s.token !== stateTok || (cur && cur.token === stateTok)) return;
+    cur = s;
+    want = {};
+    for (var i = 0; i < KEYS.length; i++) if (s[KEYS[i]] !== undefined) want[KEYS[i]] = s[KEYS[i]];
+    noServer = false;
+    if (s.busy === "1") {   // a build is still running (the app was reopened): show its progress
+        building = true; buildTok = null; page = PAGES.length - 1; pollProgress();
+    }
+    render();
+};
+
+function chrome() {
+    var K = KK();
+    if (!K || !K.messaging) return;
+    try {
+        if (K.chrome && K.chrome.isDecanterChromeEnabled) {
+            K.messaging.sendMessage("com.lab126.chromebar", "configureChrome", {
+                appId: "com.iceman253.kt4patches",
+                topNavBar: { template: "title", title: "KT4 Patches",
+                    buttons: [{ id: "KPP_CLOSE", state: "enabled", handling: "system" }] } });
+        } else {
+            K.messaging.sendMessage("com.lab126.pillow", "configureChrome", {
+                appId: "com.iceman253.kt4patches",
+                searchBar: { clientParams: { profile: { name: "default", buttons: [{ id: "menu", state: "enabled", handling: "system" }] } } } });
+        }
+    } catch (e) {}
+}
+
+$("back").onclick = function () { go(-1); };
+$("next").onclick = function () { go(1); };
+$("build").onclick = function () { if (!building) { page = PAGES.length - 1; render(); } };
+var K0 = KK();
+if (K0 && K0.appmgr) {
+    K0.appmgr.ongo = function () { chrome(); if (!building) { cur = null; render(); readState(); } };
+    K0.appmgr.onleave = function () { clearTimeout(stateTimer); };
+}
+chrome();
+render();
+readState();
