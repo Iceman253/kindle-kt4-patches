@@ -10,6 +10,8 @@
 # Every Amazon file it changes is first checked against the checksum of the stock 5.18.1.1.1 file and saved to
 # /var/local/kt4-patches/backup. Patched files are rebuilt on the Kindle from that file (no firmware code ships).
 # Log: /mnt/us/kt4-patches.log
+#
+# The home-screen patches build on KPP_Patch by Sighery and notmarek: https://github.com/KindleModding/KPP_Patch
 set -u
 VERSION=1.0.0
 P=$(cd "$(dirname "$0")" && pwd)
@@ -33,7 +35,7 @@ RW=0
 rootrw() { [ $RW = 1 ] && return 0; mntroot rw >/dev/null 2>&1 || mount -o remount,rw / || die "cannot make / writable"; RW=1; }
 rootro() { [ $RW = 1 ] || return 0; sync; mntroot ro >/dev/null 2>&1 || mount -o remount,ro / 2>/dev/null; RW=0; }
 die() { say "ERROR: $*"; rootro; exit 1; }
-md5() { md5sum < "$1" 2>/dev/null | cut -d' ' -f1; }
+md5() { [ -f "$1" ] && md5sum < "$1" | cut -d' ' -f1; }
 trap rootro EXIT
 
 # ask DEFAULT STOCK QUESTION - 0 = yes. DEFAULT is used for Enter and --defaults, STOCK for --remove-all.
@@ -122,7 +124,6 @@ home_describe() {
            [ "$(echo $1 | cut -c1)" = 1 ] && d="$d, opens Library"
            [ "$(echo $1 | cut -c2)" = 1 ] && d="$d, no bottom bar"
            [ "$(echo $1 | cut -c3)" = 1 ] && d="$d, no store button"
-           [ "$(echo $1 | cut -c4)" = 1 ] && d="$d, no web browser"
            echo "patched (no ads/nags$d)" ;;
     esac
 }
@@ -131,13 +132,16 @@ home_menu() {
     say ""; say "== Home screen: $(home_describe $st)"
     case $st in unknown|overlay) return ;; esac
     bit() { [ "$st" != stock ] && [ "$(echo $st | cut -c$1)" = 0 ] && echo n || echo y; }
+    say "   (home-screen patches build on KPP_Patch by Sighery and notmarek: github.com/KindleModding/KPP_Patch)"
     if ask y n "Patch the home screen (no ads, no 'register your Kindle' and 'collection not synced' pop-ups)?"; then
-        l=0; f=0; s=0; b=0
-        ask $(bit 1) n "  Open the Library instead of the Home page (at start and with the Home button)?" && l=1
-        ask $(bit 2) n "  Hide the bottom Home/Library bar?" && f=1
+        l=0; f=0; s=0
+        if ask $(bit 2) n "  Hide the bottom Home/Library bar? (The Kindle then always opens the Library.)"; then
+            l=1; f=1
+        else
+            ask $(bit 1) n "  Open the Library instead of the Home page (at start and with the Home button)?" && l=1
+        fi
         ask $(bit 3) n "  Remove the store button (the 'Search Kindle' bar takes its space)?" && s=1
-        ask $(bit 4) n "  Remove 'Web Browser' from the menu?" && b=1
-        want=$l$f$s$b
+        want=$l$f$s
     else
         want=stock
     fi
@@ -219,17 +223,61 @@ metrics_menu() {
 }
 
 # ---------------------------------------------------------------------------------------------------------------
-# Goodreads (the framework reaches it through kca.amazon.com)
-goodreads_menu() {
-    say ""; say "== Goodreads: $(hosts_has goodreads && echo blocked || echo "stock (works)")"
-    if ask $(hosts_has goodreads && echo n || echo y) y "Keep Goodreads (Want to Read shelf, ratings, Goodreads in book details)? No = block kca.amazon.com, the server it uses."; then
-        hosts_has goodreads || { say "   unchanged"; return; }
-        hosts_del goodreads; say "   Goodreads unblocked"
+# Goodreads and Audible: allow or block. Both reach Amazon with the user's account.
+#   Goodreads: kca.amazon.com (its own server).
+#   Audible: its own servers + CDN (hosts), and its offer pages on Amazon's shared servers (framework block list
+#   only; a hosts block there would also stop book downloads).
+GR_HOSTS="kca.amazon.com"
+GR_URLS="kca.amazon.com/"
+AU_HOSTS="www.audible.com www.audible.co.uk www.audible.de d1yprpojhqvser.cloudfront.net"
+AU_URLS="audible.com/ audible.co.uk/ audible.de/ d1yprpojhqvser.cloudfront.net /kindle-dbs/audibleOobe"
+blk_has() { [ -f $FWK/kafnet.block ] && grep -q "^# kt4-patches: $1\$" $FWK/kafnet.block; }
+blk_add() {   # blk_add NAME URL... (framework block list; only when the framework patch is installed)
+    [ -d $FWK ] || return 0
+    blk_has "$1" && return 0
+    n=$1; shift
+    { echo "# kt4-patches: $n"; for u in "$@"; do echo "$u"; done; echo "# kt4-patches: $n end"; } >> $FWK/kafnet.block
+}
+blk_del() {
+    blk_has "$1" || return 0
+    sed "/^# kt4-patches: $1\$/,/^# kt4-patches: $1 end\$/d" $FWK/kafnet.block > $FWK/kafnet.block.new && mv $FWK/kafnet.block.new $FWK/kafnet.block
+}
+service_menu() {   # service_menu NAME "Label" "what it is" HOSTS URLS
+    name=$1; label=$2; what=$3; hosts=$4; urls=$5
+    say ""; say "== $label: $(hosts_has $name && echo blocked || echo allowed)"
+    if ask $(hosts_has $name && echo n || echo y) y "Allow $label ($what)? No = block it."; then
+        if hosts_has $name || blk_has $name; then
+            hosts_del $name; blk_del $name; rootro; say "   $label allowed"; CHANGED=1
+        else
+            say "   unchanged"
+        fi
     else
-        hosts_has goodreads && { say "   unchanged"; return; }
-        hosts_add goodreads kca.amazon.com; say "   Goodreads blocked"
+        if hosts_has $name; then
+            [ -d $FWK ] && ! blk_has $name && { blk_add $name $urls; say "   $label also blocked in the framework"; CHANGED=1; }
+            say "   unchanged"
+        else
+            hosts_add $name $hosts; blk_add $name $urls; rootro
+            say "   $label blocked$( [ -d $FWK ] && echo " (servers and framework block list)")"; CHANGED=1
+        fi
     fi
-    rootro; CHANGED=1
+}
+services_menu() {
+    say ""
+    say "== Goodreads and Audible"
+    say "   Both connect to Amazon with your account. What is already stripped from them:"
+    if [ "$(metrics_state)" = on ]; then
+        say "   - usage metrics are off: no usage reports are built or sent, by them or anything else"
+    else
+        say "   - (usage metrics are still ON: answer Yes to the metrics question to strip them)"
+    fi
+    if [ "$(framework_state)" = on ]; then
+        say "   - framework patch: the framework's own metrics do nothing, and the time-zone header (X-ADP-LTO) is sent as 0"
+    else
+        say "   - (no framework patch: the framework's own metrics calls and the time-zone header are not stripped)"
+    fi
+    say "   Allowing them opens only their own connections, not a way in for other Amazon traffic."
+    service_menu goodreads "Goodreads" "Want to Read shelf, ratings, Goodreads in book details" "$GR_HOSTS" "$GR_URLS"
+    service_menu audible "Audible" "audiobooks over Bluetooth, Audible offers" "$AU_HOSTS" "$AU_URLS"
 }
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -238,23 +286,47 @@ DM_F=/usr/lib/liblab126IGL.so.1.0
 DM_STOCK=382159c3cf79c7e575949ed609a80229
 DM_NEW=6d794467cdba945fb8b1c5c3de85a6cc
 DM_CONF=/etc/upstart/kt4p-darkmode.conf
+dark_on() { [ "$(get-dynconf-value winmgr.colorinverse.pref 2>/dev/null)" = Y8INV ]; }
 darkmode_menu() {
     m=$(md5 $DM_F)
     if [ "$m" = $DM_NEW ] || [ -f $DM_CONF ]; then st=on; elif [ "$m" = $DM_STOCK ]; then st=off; else st=unknown; fi
-    say ""; say "== Dark mode fix: $(case $st in on) echo installed;; off) echo stock;; *) echo "liblab126IGL changed by something else (left alone)";; esac)"
+    say ""; say "== Dark mode fix: $(case $st in on) echo installed;; off) echo stock;; *) echo "liblab126IGL changed by something else (left alone)";; esac); dark mode is $(dark_on && echo on || echo off)"
     [ $st = unknown ] && return
+    fresh=0
     if ask y n "Fix dark mode (use the normal screen waveforms; this model has no night ones) and keep it on after a restart?"; then
-        [ $st = on ] && [ "$m" = $DM_NEW ] && [ -f $DM_CONF ] && { say "   unchanged"; return; }
-        [ "$m" = $DM_NEW ] || patch_file $DM_F liblab126IGL.so.1.0 $DM_STOCK "$P/darkmode/liblab126IGL.ktd" $DM_NEW
-        put "$P/darkmode/kt4p-darkmode.conf" $DM_CONF
-        say "   dark mode fix installed (takes effect after a restart)"
+        if [ $st = on ] && [ "$m" = $DM_NEW ] && [ -f $DM_CONF ]; then
+            say "   unchanged"
+        else
+            [ "$m" = $DM_NEW ] || { patch_file $DM_F liblab126IGL.so.1.0 $DM_STOCK "$P/darkmode/liblab126IGL.ktd" $DM_NEW; fresh=1; }
+            put "$P/darkmode/kt4p-darkmode.conf" $DM_CONF
+            rootro; RESTART=1; CHANGED=1
+            say "   dark mode fix installed (takes effect after a restart)"
+        fi
+        if ask $(dark_on && echo y || echo n) n "  Turn dark mode on? (white text on black)"; then
+            dark_on && { say "   dark mode stays on"; return; }
+            set-dynconf-value winmgr.colorinverse.pref Y8INV
+            if [ $fresh = 1 ]; then
+                say "   dark mode turns on after the restart"
+            else
+                lipc-set-prop com.lab126.winmgr epdcMode Y8INV 2>/dev/null; say "   dark mode on"
+            fi
+            CHANGED=1
+        else
+            dark_on || { say "   dark mode stays off"; return; }
+            set-dynconf-value winmgr.colorinverse.pref Y8
+            lipc-set-prop com.lab126.winmgr epdcMode Y8 2>/dev/null; say "   dark mode off"; CHANGED=1
+        fi
     else
         [ $st = off ] && { say "   unchanged"; return; }
         rootrw; rm -f $DM_CONF
         unpatch_file $DM_F liblab126IGL.so.1.0 $DM_STOCK
+        rootro; RESTART=1; CHANGED=1
         say "   stock dark mode restored (after a restart)"
+        if dark_on; then
+            set-dynconf-value winmgr.colorinverse.pref Y8
+            lipc-set-prop com.lab126.winmgr epdcMode Y8 2>/dev/null; say "   dark mode turned off (it needs the fix on this model)"
+        fi
     fi
-    rootro; RESTART=1; CHANGED=1
 }
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -329,6 +401,45 @@ koreader_menu() {
 }
 
 # ---------------------------------------------------------------------------------------------------------------
+# Full snapshot before anything changes: every file this script may touch, as one archive on the USB storage
+SNAPDIR=/mnt/us/kt4-patches-backups
+snapshot() {
+    list=$S/snapshot.list
+    : > $list
+    for f in /app/KPPMainApp/js/KPPMainApp.js.hbc /usr/lib/libmetrics.so.1.0 /usr/lib/liblab126IGL.so.1.0 \
+             /etc/hosts /etc/upstart/framework $SINK_CONF $DM_CONF; do
+        [ -e "$f" ] && echo "$f" >> $list
+    done
+    for j in $MET_JOBS; do
+        for f in /etc/upstart/$j.conf /etc/upstart/$j.conf.kt4-disabled; do [ -e $f ] && echo $f >> $list; done
+    done
+    [ -d $FWK ] && echo $FWK >> $list
+    [ -d $KO_DIR ] && echo $KO_DIR >> $list
+    need=$(( $(cat $list | xargs du -sk 2>/dev/null | awk '{ s += $1 } END { print s + 0 }') + 1024 ))
+    mkdir -p $SNAPDIR 2>/dev/null
+    free=$(df -k $SNAPDIR 2>/dev/null | awk 'NR == 2 { print $4 }')
+    if [ -z "$free" ] || [ "$free" -lt $((need * 2)) ]; then
+        say "WARNING: not enough free space on the USB storage for a full backup first (needs about $((need * 2 / 1024)) MB, free: $(( ${free:-0} / 1024 )) MB)."
+        say "         Each stock file is still saved to $B before it is changed."
+        [ $MODE = defaults ] && { say "         Stopping (free some space, or run without --defaults to decide)."; exit 1; }
+        ask n y "Continue without the full backup?" || { say "Stopped; nothing changed."; exit 1; }
+        return 0
+    fi
+    snap=$SNAPDIR/before-$(date +%Y%m%d-%H%M%S).tar.gz
+    if tar czf $snap -T $list 2>/dev/null; then
+        say "Full backup of every file this may change: $snap"
+        say "   (to undo everything by hand: mntroot rw; tar xzf $snap -C /; mntroot ro; then restart)"
+        ls -t $SNAPDIR/before-*.tar.gz 2>/dev/null | tail -n +6 | xargs rm -f 2>/dev/null   # keep the last 5
+    else
+        rm -f $snap
+        say "WARNING: the full backup could not be written to $SNAPDIR."
+        [ $MODE = defaults ] && { say "         Stopping."; exit 1; }
+        ask n y "Continue without the full backup?" || { say "Stopped; nothing changed."; exit 1; }
+    fi
+    rm -f $list
+}
+
+# ---------------------------------------------------------------------------------------------------------------
 [ "$(id -u)" = 0 ] || { echo "Run this as root."; exit 1; }
 grep -q "^Kindle 5\.18\.1\.1\.1 " /etc/prettyversion.txt 2>/dev/null || {
     echo "This is made for firmware 5.18.1.1.1 only; this Kindle has: $(cut -d'(' -f1 /etc/prettyversion.txt 2>/dev/null)"
@@ -340,8 +451,9 @@ if [ $MODE = status ]; then
     echo "kt4-patches $VERSION - status"
     echo "Home screen:        $(home_describe $(home_state))"
     echo "Usage metrics:      $(case $(metrics_state) in on) echo "turned off";; off) echo stock;; *) echo unknown;; esac)"
-    echo "Goodreads:          $(hosts_has goodreads && echo blocked || echo stock)"
-    m=$(md5 $DM_F); echo "Dark mode fix:      $( [ "$m" = $DM_NEW ] && echo installed || { [ "$m" = $DM_STOCK ] && echo stock || echo unknown; })"
+    echo "Goodreads:          $(hosts_has goodreads && echo blocked || echo allowed)"
+    echo "Audible:            $(hosts_has audible && echo blocked || echo allowed)"
+    m=$(md5 $DM_F); echo "Dark mode fix:      $( [ "$m" = $DM_NEW ] && echo installed || { [ "$m" = $DM_STOCK ] && echo stock || echo unknown; }) (dark mode $(dark_on && echo on || echo off))"
     echo "Framework patch:    $( [ $(framework_state) = on ] && echo "installed$( [ -s $FWK/exclude-services ] && echo ", services trimmed")$( grep -q " $FW_JAR " /proc/mounts && echo ", loaded")" || echo "not installed")"
     [ -d /mnt/us/koreader/plugins ] && echo "KOReader plugin:    $( [ -d $KO_DIR ] && echo installed || echo "not installed")"
     exit 0
@@ -352,11 +464,12 @@ say "=== kt4-patches $VERSION, $(date '+%F %T') ($MODE) ==="
 [ $MODE = remove ] && say "Putting everything back to stock."
 [ $MODE = ask ] && say "Press Enter to take the answer in capitals."
 st_def=n; [ -d $KO_DIR ] && st_def=y
+snapshot
 home_menu
 metrics_menu
-goodreads_menu
-darkmode_menu
 framework_menu
+services_menu
+darkmode_menu
 koreader_menu
 rootro
 say ""
@@ -366,6 +479,7 @@ else
     say "Done. Backups of the stock files: $B. Log: $LOG"
     if [ $RESTART = 1 ]; then
         say "Some changes take effect after a restart."
+        grep " / " /proc/mounts | grep -q " rw," && say "(The system partition stays writable until then, because running programs still use the old files. That is normal.)"
         if [ $MODE = ask ] && ask n n "Restart the Kindle now?"; then say "Restarting..."; sync; reboot; fi
     fi
 fi

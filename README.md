@@ -10,6 +10,14 @@ home screen plugin for KOReader. One installer script runs on the Kindle and ask
 > generation (2019, KT4) on firmware 5.18.1.1.1. It has not been tested on any other model or firmware. See
 > [What was tested](#what-was-tested).
 
+> [!NOTE]
+> **The home-screen patches build on [KPP_Patch](https://github.com/KindleModding/KPP_Patch)** by Sighery and
+> notmarek (KindleModding, MIT license). Its four patches remove the "register your Kindle" pop-up, the store
+> button, the "collection not synced" pop-up and the Home page ads, and they are applied unchanged in every
+> home-screen variant. Its fork of [hbctool](https://github.com/Sighery/hbctool) (originally by bongtrop) reads and
+> writes the home app's Hermes bytecode. The additions here (Library start, hidden bottom bar, wider search bar)
+> are written on top of their work. Thank you!
+
 > [!WARNING]
 > **The Kindle has to be jailbroken**, with a root shell (kterm, or SSH such as USBNetLite).
 > The installer only runs on firmware 5.18.1.1.1. It refuses to change any file that isn't the exact stock
@@ -34,6 +42,10 @@ Other ways to run it:
 | `sh kt4-patches-1.0.0.sh --defaults` | No questions; takes the recommended answers. |
 | `sh kt4-patches-1.0.0.sh --remove-all` | Puts every file it changed back to stock. |
 
+Before it changes anything, the script saves every file it may touch to
+`/mnt/us/kt4-patches-backups/before-DATE.tar.gz` (the last 5 are kept). If the USB storage doesn't have enough
+free space, it warns you and asks whether to continue without that backup.
+
 Run the script again at any time to change your answers. Features you turn off are put back to stock. A log goes
 to `kt4-patches.log` on the USB storage, and the stock files are kept in `/var/local/kt4-patches/backup`.
 
@@ -42,16 +54,25 @@ to `kt4-patches.log` on the USB storage, and the stock files are kept in `/var/l
 | Question | Default | What it changes |
 |---|---|---|
 | **Patch the home screen?** No ads, no "register your Kindle" or "collection not synced" pop-ups. | Yes | The home app (`KPPMainApp.js.hbc`). |
-| … Open the Library instead of the Home page? | Yes | At start and with the Home button. |
-| … Hide the bottom Home/Library bar? | Yes | The Library gets the full height. |
+| … Hide the bottom Home/Library bar? | Yes | The Library gets the full height. Without the bar there is no way back from the Home page, so this also makes the Kindle open the Library (the next question is skipped). |
+| … Open the Library instead of the Home page? | Yes | Only asked if you keep the bottom bar. The Library opens at start and with the Home button. |
 | … Remove the store button? | Yes | The "Search Kindle" bar widens into its space. |
-| … Remove "Web Browser" from the menu? | Yes | The ⋮ menu. |
 | **Turn off usage metrics?** | Yes | Stops the metrics/diagnostics daemons (fastmetrics, logmgr, acedropboxd, minervad, minervaproxy, minerva_service), blocks their servers in `/etc/hosts`, and patches `libmetrics.so` so the ~30 programs that use it skip building reports. A small stand-in answers for minervad; without it `cmd` crashes after every Wi-Fi reconnect. |
-| **Keep Goodreads?** | Yes | Answering No blocks `kca.amazon.com`, the server Goodreads features use. |
+| **Allow Goodreads?** | Yes | No = block `kca.amazon.com`, the server the Goodreads features use (Want to Read shelf, ratings). |
+| **Allow Audible?** | Yes | No = block Audible's own servers and CDN in `/etc/hosts`. With the framework patch, its offer pages on Amazon's shared servers are also blocked by URL; a hostname block there would also stop book downloads. |
 | **Fix dark mode?** | Yes | This model has no "night" screen waveforms. The fix makes dark mode use the normal ones (`liblab126IGL.so`), and turns dark mode back on after a restart if it was on. |
+| … Turn dark mode on? | Your current setting | Only asked with the fix. Switches dark mode (white text on black) on or off. If the fix was just installed, dark mode comes on after the restart. Removing the fix also turns dark mode off. |
 | **Patch the Java framework?** (advanced) | No | Adds a few classes to the framework (`kaf.jar`, loaded through a bind mount; the file on the root filesystem is untouched). Its metrics calls do nothing, and the `X-ADP-LTO` (time-zone) header is sent as 0. Also adds an optional block list and request log. If the framework fails to start twice in a row with it, the stock framework is used automatically. |
 | … Also turn off 6 framework services? | No | Prime Reading/Read Now offers, upsell, cloud messaging, software version reporting, UI test bridge. Skip this if you use Kindle Unlimited or Prime Reading. |
 | **KOReader Kindle-style home screen?** (only if KOReader is installed) | No | Installs `kindlehome.koplugin`: a cover grid with a scroll bar and a search bar for the current folder. It can be switched back to KOReader's classic view from its menu. |
+
+Before the Goodreads and Audible questions, the installer shows what is already stripped from their connections,
+based on your other answers. With usage metrics off, no usage reports are built or sent. With the framework patch,
+the framework's own metrics calls do nothing and the time-zone header goes out as 0. Allowing Goodreads or Audible
+opens only their own connections, which sign in with your Amazon account as they need to. It doesn't open a way in
+for other Amazon traffic.
+
+The questions come in this order: home screen, metrics, framework, Goodreads/Audible, dark mode, KOReader.
 
 Some changes take effect after a restart; the script offers to restart at the end.
 
@@ -65,7 +86,38 @@ Some changes take effect after a restart; the script offers to restart at the en
 
 ## What was tested
 
-TODO
+All on the maintainer's Kindle 10th generation (2019, KT4), firmware 5.18.1.1.1, jailbroken, on 2026-11-30.
+
+- **Home screen:** every layout was rebuilt on the Kindle by its own Lua from the stock file, checked against the
+  expected checksum, loaded, and screenshotted. The app started every time, and each option showed exactly its
+  change.
+- **Installer, full run** (answers typed in, as a user would). The results:
+  - home screen patched (Library, no bottom bar, no store button);
+  - the 6 metrics daemons stopped and disabled, the minervad stand-in running, `libmetrics` patched;
+  - framework patch installed with the service trim;
+  - Goodreads and Audible blocked (`/etc/hosts` and the framework block list);
+  - dark mode fix installed and dark mode switched off (light mode applied at once);
+  - KOReader plugin installed.
+
+  A second run with the same answers took the full backup first (4.6 MB) and changed nothing.
+  `--status` matched, every backup in `/var/local/kt4-patches/backup` had the stock checksum, and no crash reports
+  appeared.
+- **Long-term use:** the same changes have run on that Kindle since late November 2026 (installed by hand before
+  this installer existed): metrics daemons off with the stand-in (it fixed `cmd` crashing on every Wi-Fi
+  reconnect), the `libmetrics` patch, the framework patch with the same service trim, the dark mode fix and the
+  home-screen patches. Sync, book downloads, "Remove from library" and Goodreads kept working. The framework
+  fail-safe was tested by making the framework fail to start: after two tries it came up stock.
+
+Still being tested with the installer itself:
+- the framework patch loading from its new location after a restart;
+- changing answers on a second run;
+- `--remove-all`;
+- `--defaults`;
+- turning dark mode on, and its re-apply after a reboot.
+
+This list will be updated.
+
+Not tested: Audible playback (only that its servers are blocked or allowed), other Kindle models, other firmware.
 
 ## How it works (and why there is no Amazon code here)
 
@@ -75,8 +127,8 @@ Kindle, starting from the Kindle's own copy:
 - **Home screen, libmetrics, dark mode:** each change is a small delta (`.ktd`, under 1 KB). A delta says "copy
   these bytes from your own stock file" plus the few bytes that are new. Anything that also occurs in the stock
   file is copied from it, so no firmware content is shipped. `installer/kdelta.lua` applies a delta on the Kindle,
-  and the result is checked against the expected checksum before it is installed. There are 16 home-screen deltas,
-  one for each combination of the four home-screen questions.
+  and the result is checked against the expected checksum before it is installed. There are 6 home-screen deltas,
+  one for each possible set of answers to the home-screen questions.
 - **Framework:** the new classes are compiled here, and `installer/jarmerge.lua` adds them to the Kindle's own
   `kaf.jar`, copying all other entries byte for byte. The four firmware classes it replaces are first checked
   against their stock checksums.
@@ -95,7 +147,7 @@ STOCK_IGL=path/to/stock/liblab126IGL.so.1.0 PY=path/to/venv/python \
 | Folder | Contents |
 |---|---|
 | `installer/` | `install.sh` (runs on the Kindle), `kdelta.lua`, `jarmerge.lua`, the framework mount script, upstart jobs |
-| `build/kpp/` | Home-screen patches (Hermes bytecode) built on KPP_Patch and hbctool; `build-variants.sh` makes the 16 variants |
+| `build/kpp/` | Home-screen patches (Hermes bytecode) built on [KPP_Patch](https://github.com/KindleModding/KPP_Patch) and hbctool; `build-variants.sh` makes the 6 variants |
 | `build/framework/` | Java sources of the framework patch and the service list |
 | `build/minerva-sink/` | The stand-in for the metrics daemon (C, built against the Kindle's own libc and liblipc) |
 | `build/metrics-off/`, `build/darkmode/` | The native library patches |
@@ -112,10 +164,17 @@ STOCK_IGL=path/to/stock/liblab126IGL.so.1.0 PY=path/to/venv/python \
 
 ## Credits
 
-- [KPP_Patch](https://github.com/KindleModding/KPP_Patch) (MIT) and [hbctool](https://github.com/bongtrop/hbctool)
-  (MIT, Sighery's fork) do the Hermes bytecode work. The home-screen variants build on KPP_Patch's patches.
+- **[KPP_Patch](https://github.com/KindleModding/KPP_Patch)** by Sighery and notmarek (KindleModding), MIT
+  license. It is the foundation of the home-screen part. `build/kpp/patch_library2.py` runs its four patches
+  (`patch_registration_detection`, `patch_store_button`, `patch_collection_not_synced_popup`, `patch_homepage`)
+  and uses its `KindleHBC` helpers to find and rewrite functions. The extra patches here were written on top of it.
+- **[hbctool](https://github.com/Sighery/hbctool)** by Pongsakorn Sommalai (bongtrop), with Sighery's updates for
+  newer Hermes versions, MIT license. It reads and writes Hermes bytecode.
 - The Kindle jailbreak and modding community, whose tools (jailbreaks, hotfix, KUAL, kterm, USBNetLite) this
   needs.
+
+Neither project's code is included here; the build installs them as Python packages. Their licenses are in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## License
 

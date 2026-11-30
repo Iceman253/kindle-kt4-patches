@@ -1,6 +1,7 @@
 # patch_library2.py ORIG OUT [--keep-home] [--keep-footer] [--keep-store] [--dark]
 # Options keep the stock behaviour of one feature: --keep-home (A, F), --keep-footer (G, H), --keep-store (KPP_Patch's store patch).
-# KPP_Patch's 4 patches (registration popup, store button, collection popup, homepage ads) plus:
+# Built on KPP_Patch by Sighery and notmarek (https://github.com/KindleModding/KPP_Patch, MIT): its 4 patches
+# (registration popup, store button, collection popup, homepage ads) are applied as they are, plus:
 #  A) navigateToHome() -> this.navigateToLibrary()          (in-app "go home" requests open the Library)
 #  F) app-start handler: if appStartedParams.activeAppID === "KPP_HOME" then
 #       appStartedParams.activeAppID = "KPP_LIBRARY"; appStartedParams.viewParams = {view: "KPP_LIBRARY"}
