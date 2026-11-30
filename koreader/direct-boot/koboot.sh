@@ -40,6 +40,9 @@ start_stock_ui() {
     rm -f "$FLAG"
     killall -TERM kaf-stub 2>/dev/null   # the real framework takes the com.lab126.kaf name back
     start_amazon_jobs
+    # Amazon's sleep screen was unloaded for KOReader (it shows its own); without it the stock interface goes to sleep
+    # with nothing drawn and looks frozen
+    lipc-get-prop com.lab126.blanket load 2>/dev/null | grep -qw screensaver || lipc-set-prop com.lab126.blanket load screensaver
     # appmgrd remembers apps requested while KOReader ran (no framework then) as loaded and would refuse them later
     restart appmgrd >/dev/null 2>&1
     setsid sh -c 'restart lab126_gui || start lab126_gui
