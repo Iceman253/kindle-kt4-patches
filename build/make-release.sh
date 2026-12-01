@@ -21,7 +21,7 @@ cp "$TOP/installer/install.sh" "$TOP/installer/kdelta.lua" "$TOP/installer/jarme
 
 # home screen: 16 variants
 PY=$PY "$HERE/kpp/build-variants.sh" "$HBC" $W/home
-cp $W/home/*.ktd $P/home/
+cp $W/home/*.ktd $W/home/menu.map $P/home/
 for f in $W/home/home-*.hbc; do v=$(basename $f .hbc); echo "$(md5sum < $f | cut -d' ' -f1) ${v#home-}"; done > $P/home/variants.md5
 
 # metrics: libmetrics no-op patch + minerva-sink

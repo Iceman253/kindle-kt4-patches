@@ -9,7 +9,9 @@
 #   sh install.sh --state      current settings as key=value lines (for the KT4 Patches app)
 #   sh install.sh --apply KEY=y|n ...   no questions: the given answers (used by the KT4 Patches app). Keys: home bar
 #                              library store metrics framework trim goodreads audible dark koplugin konight koboot
-#                              kofix nobackup (darkfix: old name, still accepted). A key left out takes the answer that
+#                              kofix nobackup (darkfix: old name, still accepted), and the ⋮ menu items to hide
+#                              (y = hidden): menu_lists menu_goodreads menu_kids menu_browser menu_household
+#                              menu_settings menu_legal menu_collection. A key left out takes the answer that
 #                              keeps the current setting, except kofix (KOReader fixes), which is y unless given as n.
 #
 # Every Amazon file it changes is first checked against the checksum of the stock 5.18.1.1.1 file and saved to
@@ -18,7 +20,7 @@
 #
 # The home-screen patches build on KPP_Patch by Sighery and notmarek: https://github.com/KindleModding/KPP_Patch
 set -u
-VERSION=1.0.0
+VERSION=1.1.0
 P=$(cd "$(dirname "$0")" && pwd)
 S=/var/local/kt4-patches
 B=$S/backup
@@ -36,7 +38,8 @@ case "${1:-}" in
         MODE=apply; shift
         for kv in "$@"; do
             k=${kv%%=*}; v=${kv#*=}
-            case "$k" in home|bar|library|store|metrics|framework|trim|goodreads|audible|darkfix|dark|koplugin|konight|koboot|kofix|nobackup) ;;
+            case "$k" in home|bar|library|store|menu_lists|menu_goodreads|menu_kids|menu_browser|menu_household|menu_settings|menu_legal|menu_collection|\
+                 metrics|framework|trim|goodreads|audible|darkfix|dark|koplugin|konight|koboot|kofix|nobackup) ;;
                 *) echo "unknown key: $k"; exit 1 ;; esac
             case "$v" in y|n) ;; *) echo "$k: answer y or n"; exit 1 ;; esac
             eval "ANS_$k=$v"
@@ -128,11 +131,43 @@ hosts_del() {
 # Home screen (KPPMainApp)
 HOME_F=/app/KPPMainApp/js/KPPMainApp.js.hbc
 HOME_STOCK=510ede193df8fbd43654daa3ebf86a9c
+MENU_MAP=$P/home/menu.map
+MENU_KEYS="menu_lists menu_goodreads menu_kids menu_browser menu_household menu_settings menu_legal menu_collection"
+menu_name() {
+    case $1 in menu_lists) echo "Your Lists" ;; menu_goodreads) echo "Goodreads" ;; menu_kids) echo "Amazon Kids" ;;
+        menu_browser) echo "Web Browser" ;; menu_household) echo "Household Sharing" ;; menu_settings) echo "Settings" ;;
+        menu_legal) echo "Legal" ;; menu_collection) echo "Create a Collection" ;; esac
+}
+# peek FILE OFFSET BYTES / poke FILE OFFSET BYTES VALUE - little-endian number at OFFSET
+peek() { dd if="$1" bs=1 skip=$2 count=$3 2>/dev/null | od -An -tu1 | awk '{ v = 0; for (i = NF; i >= 1; i--) v = v * 256 + $i; print v }'; }
+poke() {
+    v=$4; o=""; i=0
+    while [ $i -lt $3 ]; do o="$o$(printf '\\%03o' $((v % 256)))"; v=$((v / 256)); i=$((i + 1)); done
+    printf "$o" | dd of="$1" bs=1 seek=$2 conv=notrunc 2>/dev/null
+    [ "$(peek "$1" $2 $3)" = "$4" ] || die "could not write $1 at $2"
+}
+# menu_hidden FILE VARIANT - the hidden ⋮ menu items, as "key key ..."
+menu_hidden() {
+    grep "^$2 " "$MENU_MAP" | while read -r _ _ k off n on _; do [ "$(peek "$1" $off $n)" = "$on" ] && printf '%s ' $k; done
+}
+# home_variant FILE - the variant FILE is (every ⋮ menu slot back to "shown" first), or nothing
+home_variant() {
+    m=$(md5 "$1")
+    v=$(grep "^$m " "$P/home/variants.md5" | cut -d' ' -f2)
+    [ -n "$v" ] && { echo $v; return; }
+    sz=$(wc -c < "$1")
+    for v in $(awk -v s=$sz '$2 == s { print $1 }' "$MENU_MAP" | sort -u); do
+        cp "$1" $S/home-norm.hbc || return
+        grep "^$v " "$MENU_MAP" | while read -r _ _ _ off n _ offv; do poke $S/home-norm.hbc $off $n $offv; done
+        m=$(md5 $S/home-norm.hbc); rm -f $S/home-norm.hbc
+        grep -q "^$m $v\$" "$P/home/variants.md5" && { echo $v; return; }
+    done
+}
 home_state() {
     grep -q " $HOME_F " /proc/mounts && { echo overlay; return; }
     m=$(md5 $HOME_F)
     [ "$m" = $HOME_STOCK ] && { echo stock; return; }
-    v=$(grep "^$m " "$P/home/variants.md5" | cut -d' ' -f2)
+    v=$(home_variant $HOME_F)
     echo "${v:-unknown}"
 }
 home_describe() {
@@ -143,6 +178,8 @@ home_describe() {
            [ "$(echo $1 | cut -c1)" = 1 ] && d="$d, opens Library"
            [ "$(echo $1 | cut -c2)" = 1 ] && d="$d, no bottom bar"
            [ "$(echo $1 | cut -c3)" = 1 ] && d="$d, no store button"
+           h=""; for k in $(menu_hidden $HOME_F $1); do h="$h, $(menu_name $k)"; done
+           [ -n "$h" ] && d="$d, hidden in the ⋮ menu: ${h#, }"
            echo "patched (no ads/nags$d)" ;;
     esac
 }
@@ -161,18 +198,34 @@ home_menu() {
         fi
         ask store $(bit 3) n "  Remove the store button (the 'Search Kindle' bar takes its space)?" && s=1
         want=$l$f$s
+        say "   The ⋮ menu at the top right: hide any of its items? (Only the menu entry goes; nothing else changes.)"
+        cur_hidden=""; case $st in stock) ;; *) cur_hidden=" $(menu_hidden $HOME_F $st)" ;; esac
+        hide=""
+        for k in $MENU_KEYS; do
+            case "$cur_hidden " in *" $k "*) d=y ;; *) d=n ;; esac
+            ask $k $d n "    Hide '$(menu_name $k)'?" && hide="$hide $k"
+        done
     else
-        want=stock
+        want=stock; hide=""; cur_hidden=""
     fi
-    [ "$want" = "$st" ] && { say "   unchanged"; return; }
+    [ "$want" = "$st" ] && [ "$(echo $hide)" = "$(echo $cur_hidden)" ] && { say "   unchanged"; return; }
     running=0; initctl status kppmainapp 2>/dev/null | grep -q running && running=1
     cp $HOME_F $S/home-previous.hbc || die "cannot save the current home app file"
     stop kppmainapp >/dev/null 2>&1
     if [ $want = stock ]; then
         unpatch_file $HOME_F KPPMainApp.js.hbc $HOME_STOCK
     else
-        patch_file $HOME_F KPPMainApp.js.hbc $HOME_STOCK "$P/home/home-$want.ktd" \
-            "$(grep " $want\$" "$P/home/variants.md5" | cut -d' ' -f1)"
+        src=$(save_stock $HOME_F KPPMainApp.js.hbc $HOME_STOCK)
+        [ -n "$src" ] || die "no stock copy of $HOME_F"
+        lua "$P/kdelta.lua" "$src" "$P/home/home-$want.ktd" $S/KPPMainApp.js.hbc.new || die "could not build the patched home app"
+        [ "$(md5 $S/KPPMainApp.js.hbc.new)" = "$(grep " $want\$" "$P/home/variants.md5" | cut -d' ' -f1)" ] \
+            || { rm -f $S/KPPMainApp.js.hbc.new; die "patched home app has the wrong checksum"; }
+        for k in $hide; do
+            grep "^$want [0-9]* $k " "$MENU_MAP" | { read -r _ _ _ off n on _ && poke $S/KPPMainApp.js.hbc.new $off $n $on; }
+        done
+        [ "$(echo $(menu_hidden $S/KPPMainApp.js.hbc.new $want))" = "$(echo $hide)" ] \
+            || { rm -f $S/KPPMainApp.js.hbc.new; die "could not set the ⋮ menu items"; }
+        put $S/KPPMainApp.js.hbc.new $HOME_F; rm -f $S/KPPMainApp.js.hbc.new
     fi
     rootro
     if [ $running = 1 ]; then
@@ -602,6 +655,8 @@ if [ $MODE = state ]; then
            b() { [ "$(echo $st | cut -c$1)" = 1 ] && echo y || echo n; }
            echo "library=$(b 1)"; echo "bar=$(b 2)"; echo "store=$(b 3)" ;;
     esac
+    hidden=""; case $st in unknown|overlay|stock) ;; *) hidden=" $(menu_hidden $HOME_F $st)" ;; esac
+    for k in $MENU_KEYS; do case "$hidden " in *" $k "*) echo "$k=y" ;; *) echo "$k=n" ;; esac; done
     st=$(metrics_state); echo "metrics_ok=$( [ $st = unknown ] && echo 0 || echo 1)"; echo "metrics=$( [ $st = on ] && echo y || echo n)"
     if [ "$(framework_state)" = on ]; then echo "framework_ok=1"; echo "framework=y"
     else echo "framework_ok=$(framework_compatible && echo 1 || echo 0)"; echo "framework=n"; fi

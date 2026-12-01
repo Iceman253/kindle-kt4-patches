@@ -14,6 +14,16 @@ var OPTS = {
         d: "At start and with the Home button." },
     store: { t: "Remove the store button", s: "Store button removed",
         d: "The cart button goes, and the ‘Search Kindle’ bar gets wider." },
+    /* the ⋮ menu at the top right of Home and the Library: y = hidden (the page shows a tick when an item is SHOWN) */
+    menu_lists: { t: "Your Lists", s: "⋮ menu: Your Lists", m: 1, d: "Your Amazon lists (such as your Wish List)." },
+    menu_goodreads: { t: "Goodreads", s: "⋮ menu: Goodreads", m: 1, d: "Opens Goodreads (shelves, updates)." },
+    menu_kids: { t: "Amazon Kids", s: "⋮ menu: Amazon Kids", m: 1, d: "Switch to or set up an Amazon Kids profile." },
+    menu_browser: { t: "Web Browser", s: "⋮ menu: Web Browser", m: 1, d: "The Kindle’s web browser." },
+    menu_household: { t: "Household Sharing", s: "⋮ menu: Household Sharing", m: 1, d: "Amazon Household: profiles and book sharing with family." },
+    menu_settings: { t: "Settings", s: "⋮ menu: Settings", m: 1,
+        d: "All settings. If you hide it, open them from the pull-down at the top of the screen (All Settings)." },
+    menu_legal: { t: "Legal", s: "⋮ menu: Legal", m: 1, d: "Legal notices and terms." },
+    menu_collection: { t: "Create a Collection", s: "⋮ menu: Create a Collection", m: 1, d: "Makes a new collection." },
     metrics: { t: "Turn off usage metrics", s: "Usage metrics off", r: 1,
         d: "Stops Amazon’s metrics and diagnostics programs, blocks their servers and makes the metrics library do nothing. Reading, syncing and downloads keep working." },
     framework: { t: "Patch the Java framework (advanced)", s: "Framework patch", r: 1,
@@ -36,14 +46,17 @@ var OPTS = {
     koboot: { t: "Start straight into KOReader", s: "Start straight into KOReader", r: 1,
         d: "Yes: the Kindle starts in KOReader, and Amazon’s interface and Java framework don’t load at all. Because none of it is loaded, opening the Kindle interface (by exiting KOReader) is slow: about a minute, as it starts from scratch. The next restart goes to KOReader again. No: the normal Kindle interface." }
 };
-var KEYS = ["home", "bar", "library", "store", "metrics", "framework", "trim", "goodreads", "audible", "dark",
-            "koplugin", "konight", "koboot", "kofix"];
+var MENU = ["menu_lists", "menu_goodreads", "menu_kids", "menu_browser", "menu_household", "menu_settings", "menu_legal",
+            "menu_collection"];
+var KEYS = ["home", "bar", "library", "store"].concat(MENU).concat(["metrics", "framework", "trim", "goodreads", "audible", "dark",
+            "koplugin", "konight", "koboot", "kofix"]);
 var RECOMMENDED = { home: "y", bar: "y", library: "y", store: "y", metrics: "y", goodreads: "y", audible: "y",
                     konight: "y" };
 /* stock answers: what "Undo everything" picks (every change back to stock, Goodreads and Audible allowed) */
-var STOCK = { home: "n", metrics: "n", framework: "n", trim: "n", goodreads: "y", audible: "y", dark: "n",
+var STOCK = { home: "n", menu_lists: "n", menu_goodreads: "n", menu_kids: "n", menu_browser: "n", menu_household: "n",
+              menu_settings: "n", menu_legal: "n", menu_collection: "n", metrics: "n", framework: "n", trim: "n", goodreads: "y", audible: "y", dark: "n",
               koplugin: "n", konight: "n", koboot: "n", kofix: "n" };
-var PAGES = ["about", "home", "privacy", "services", "koreader", "build"];
+var PAGES = ["about", "home", "menu", "privacy", "services", "koreader", "build"];
 
 var cur = null, want = {}, page = 0;
 var stateTok = "", stateTimer = null, stateTries = 0;
@@ -66,7 +79,7 @@ function call(path, args, onerror) {
 /* ---- rules ---- */
 function shown(k) {
     if (!cur) return false;
-    if (k === "bar" || k === "store") return want.home === "y";
+    if (k === "bar" || k === "store" || OPTS[k].m) return want.home === "y";
     if (k === "library") return want.home === "y" && want.bar === "n";
     if (k === "trim") return want.framework === "y";
     if (k === "koplugin" || k === "konight" || k === "koboot") return cur.koreader === "y";
@@ -74,7 +87,7 @@ function shown(k) {
 }
 function blocked(k) {   // reason the option can't be changed, or ""
     if (!cur) return "";
-    if ((k === "home" || k === "bar" || k === "library" || k === "store") && cur.home_ok !== "1")
+    if ((k === "home" || k === "bar" || k === "library" || k === "store" || OPTS[k].m) && cur.home_ok !== "1")
         return "The home app file was changed by something else, so this is left alone.";
     if (k === "metrics" && cur.metrics_ok !== "1") return "The metrics library was changed by something else, so this is left alone.";
     if ((k === "framework" || k === "trim") && cur.framework_ok !== "1")
@@ -166,6 +179,17 @@ function pageHtml(id) {
         if (shown("store")) h += optHtml("store", 1);
         if (want.home === "n") h += '<p class="small">No = Amazon’s stock home screen.</p>';
         h += optHtml("dark");
+    } else if (id === "menu") {
+        h += "<h2>The ⋮ menu</h2>";
+        h += '<p class="small">The <b>⋮</b> button at the top right of the Home page and the Library opens this menu. ' +
+             "<b>Ticked</b> items stay in the menu; untick one to take it out. Only the menu entry goes: the feature itself isn’t changed.</p>";
+        if (want.home !== "y") h += '<div class="note">This needs <b>Patch the home screen</b> on Yes (previous page).</div>';
+        else if (blocked("menu_lists")) h += '<div class="why">' + esc(blocked("menu_lists")) + "</div>";
+        else {
+            h += '<div class="mlist">';
+            for (var j = 0; j < MENU.length; j++) h += menuHtml(MENU[j]);
+            h += "</div>";
+        }
     } else if (id === "privacy") {
         h += "<h2>Privacy</h2>" + LEGEND + optHtml("metrics") + optHtml("framework");
         if (shown("trim")) h += optHtml("trim", 1);
@@ -186,8 +210,16 @@ function pageHtml(id) {
     }
     return h;
 }
+function menuHtml(k) {   // a checkbox row; want[k] === "y" means hidden
+    var shownNow = want[k] !== "y";
+    var h = '<div class="mopt" onclick="toggleMenu(\'' + k + '\')"><div class="cb">' + (shownNow ? '<div class="tick"></div>' : "") + "</div>" +
+            '<div class="title">' + esc(OPTS[k].t) +
+            (cur && cur[k] !== undefined && want[k] !== cur[k] ? ' <span class="changed">(changed: will be ' + (shownNow ? "shown" : "hidden") + ")</span>" : "") +
+            '</div><div class="desc">' + esc(OPTS[k].d) + "</div>";
+    return h + "</div>";
+}
 function titleOf(id) {
-    return { home: "Home screen", privacy: "Privacy", services: "Goodreads and Audible", koreader: "KOReader", build: "Build" }[id] || "";
+    return { menu: "The ⋮ menu", home: "Home screen", privacy: "Privacy", services: "Goodreads and Audible", koreader: "KOReader", build: "Build" }[id] || "";
 }
 function loadingText() {
     if (noServer) return "The app’s helper isn’t running (it stops after 2 hours). Close this and open KT4 Patches from the Library again.";
@@ -224,7 +256,8 @@ function buildHtml() {
         return h;
     }
     h += "<p>These will change:</p><ul class=\"changes\">";
-    for (var i = 0; i < ch.length; i++) h += "<li>" + esc(OPTS[ch[i].k].s) + ": <b>" + (ch[i].v === "y" ? "Yes" : "No") + "</b></li>";
+    for (var i = 0; i < ch.length; i++) h += "<li>" + esc(OPTS[ch[i].k].s) + ": <b>" +
+        (OPTS[ch[i].k].m ? (ch[i].v === "y" ? "Hidden" : "Shown") : (ch[i].v === "y" ? "Yes" : "No")) + "</b></li>";
     h += "</ul>";
     var rs = needsRestart(ch);
     h += '<p class="small">First a full backup is saved to kt4-patches-backups. ' +
@@ -248,6 +281,11 @@ function pick(k, v) {
     if (building || !cur || blocked(k)) return;
     want[k] = v;
     if (k === "bar" && v === "y") want.library = "y";
+    render();
+}
+function toggleMenu(k) {
+    if (building || !cur || blocked(k) || want.home !== "y") return;
+    want[k] = want[k] === "y" ? "n" : "y";
     render();
 }
 function recommended() {

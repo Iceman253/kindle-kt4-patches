@@ -29,6 +29,14 @@ pick() {
 
 case $act in
 state)
+    # one settings read at a time: the installer unpacks itself into the same folder on every run, so two reads at
+    # once (the app asks again when an answer is slow) could delete each other's files
+    SL=/tmp/kt4p-state.lock; n=0
+    until mkdir $SL 2>/dev/null; do
+        n=$((n + 1)); [ $n -ge 90 ] && { rmdir $SL 2>/dev/null; n=0; }   # a stale lock from a killed read
+        sleep 1
+    done
+    trap 'rmdir $SL 2>/dev/null' EXIT
     inst=$(pick)
     src=bundled; [ $inst = $A/latest.sh ] && src=downloaded
     # don't unpack the installer while a build is using it

@@ -28,7 +28,7 @@ home screen plugin for KOReader. One installer script runs on the Kindle and ask
 
 The **KT4 Patches** app lists every change as a Yes / No switch with an explanation, and has a **Build** button.
 
-1. Download `kt4-patches-app-1.0.0.zip` from [Releases](../../releases).
+1. Download `kt4-patches-app-1.1.0.zip` from [Releases](../../releases).
 2. Unzip it onto the Kindle's USB storage (the folder that has `documents` in it). That adds
    `documents/KT4 Patches.sh` and the folder `documents/kt4patches`.
 3. On the Kindle, open the Library and tap **KT4 Patches**. (Your jailbreak runs `.sh` items in the Library as
@@ -54,11 +54,11 @@ same installer as below, run with `--apply`.
 
 ## Install from a terminal
 
-1. Download `kt4-patches-1.0.0.sh` from [Releases](../../releases).
+1. Download `kt4-patches-1.1.0.sh` from [Releases](../../releases).
 2. Copy it to the Kindle's USB storage, next to the `documents` folder (that is `/mnt/us` on the Kindle).
 3. Open a root shell on the Kindle (kterm, or SSH) and run:
    ```sh
-   sh /mnt/us/kt4-patches-1.0.0.sh
+   sh /mnt/us/kt4-patches-1.1.0.sh
    ```
 4. Answer the questions. Press Enter to take the answer in capitals.
 
@@ -66,11 +66,11 @@ Other ways to run it:
 
 | Command | What it does |
 |---|---|
-| `sh kt4-patches-1.0.0.sh --status` | Shows what is installed. Changes nothing. |
-| `sh kt4-patches-1.0.0.sh --defaults` | No questions; takes the recommended answers. |
-| `sh kt4-patches-1.0.0.sh --remove-all` | Puts every file it changed back to stock. |
-| `sh kt4-patches-1.0.0.sh --state` | The current settings as `key=value` lines (used by the app). |
-| `sh kt4-patches-1.0.0.sh --apply KEY=y\|n ...` | No questions; the given answers (used by the app). Keys: `home bar library store metrics framework trim goodreads audible dark koplugin konight koboot kofix nobackup`. A key left out keeps its current setting (except `kofix`, which is `y` unless given as `n`). |
+| `sh kt4-patches-1.1.0.sh --status` | Shows what is installed. Changes nothing. |
+| `sh kt4-patches-1.1.0.sh --defaults` | No questions; takes the recommended answers. |
+| `sh kt4-patches-1.1.0.sh --remove-all` | Puts every file it changed back to stock. |
+| `sh kt4-patches-1.1.0.sh --state` | The current settings as `key=value` lines (used by the app). |
+| `sh kt4-patches-1.1.0.sh --apply KEY=y\|n ...` | No questions; the given answers (used by the app). Keys: `home bar library store metrics framework trim goodreads audible dark koplugin konight koboot kofix nobackup`, and for the ⋮ menu (`y` = hide the item): `menu_lists menu_goodreads menu_kids menu_browser menu_household menu_settings menu_legal menu_collection`. A key left out keeps its current setting (except `kofix`, which is `y` unless given as `n`). |
 
 Before it changes anything, the script saves every file it may touch to
 `/mnt/us/kt4-patches-backups/before-DATE.tar.gz` (the last 5 are kept). If the USB storage doesn't have enough
@@ -87,6 +87,7 @@ to `kt4-patches.log` on the USB storage, and the stock files are kept in `/var/l
 | … Hide the bottom Home/Library bar? | Yes | The Library gets the full height. Without the bar there is no way back from the Home page, so this also makes the Kindle open the Library (the next question is skipped). |
 | … Open the Library instead of the Home page? | Yes | Only asked if you keep the bottom bar. The Library opens at start and with the Home button. |
 | … Remove the store button? | Yes | The "Search Kindle" bar widens into its space. |
+| … Hide items from the ⋮ menu? | No (all shown) | One question per item of the menu behind the ⋮ button at the top right of Home and the Library: Your Lists, Goodreads, Amazon Kids, Web Browser, Household Sharing, Settings, Legal, Create a Collection. Only the menu entry goes; the feature itself isn't changed. In the app this is its own page, with a checkbox per item (ticked = shown). See [The ⋮ menu](#the--menu). |
 | **Turn off usage metrics?** | Yes | Stops the metrics/diagnostics daemons (fastmetrics, logmgr, acedropboxd, minervad, minervaproxy, minerva_service), blocks their servers in `/etc/hosts`, and patches `libmetrics.so` so the ~30 programs that use it skip building reports. A small stand-in answers for minervad; without it `cmd` crashes after every Wi-Fi reconnect. |
 | **Allow Goodreads?** | Yes | No = block `kca.amazon.com`, the server the Goodreads features use (Want to Read shelf, ratings). |
 | **Allow Audible?** | Yes | No = block Audible's own servers and CDN in `/etc/hosts`. With the framework patch, its offer pages on Amazon's shared servers are also blocked by URL; a hostname block there would also stop book downloads. |
@@ -145,6 +146,18 @@ line.
   `kafnet.debug` when you are done.
 - To switch the patch off by hand: `touch /var/local/kt4-patches/framework/disabled`, then restart.
 
+### The ⋮ menu
+
+The ⋮ menu's items come from Amazon's native code; the home app gives each one a tap handler before showing them.
+The home-screen patch changes that step so it can also drop items, by their internal id (`customYourLists`,
+`goodreads`, `freetime` = Amazon Kids, `browser`, `settings`, `legal`,
+`com.amazon.library.actions.create_collection`). Household Sharing's id (`familySharing`) isn't stored in the home
+app, so it is recognised as the only menu id that is 13 characters long and starts with "f" (true on 5.18.1.1.1).
+Every home-screen layout ships with this filter and all items shown. Hiding or showing an item writes one or two
+bytes at a position listed in `home/menu.map`, so any combination works without a separate build. The menu only
+needs "Patch the home screen" on Yes. Hiding Settings doesn't lock you out: All Settings is also in the pull-down at
+the top of the screen.
+
 ## What was tested
 
 All on the maintainer's Kindle 10th generation (2019, KT4), firmware 5.18.1.1.1, jailbroken, on 2026-11-30.
@@ -185,11 +198,16 @@ All on the maintainer's Kindle 10th generation (2019, KT4), firmware 5.18.1.1.1,
   files byte for byte, except for one name the blanking tool also renamed that the repair leaves alone. KindleForge
   got its functions back: it listed its packages. A second run changed nothing.
 
+- **The ⋮ menu (1.1.0, 2026-12-01):** each item was hidden on the Kindle, one at a time and all at once (the menu
+  then shows nothing), and Web Browser alone. The installer read the slot bytes back
+  correctly, and its read/write helpers were checked with the Kindle's own busybox.
+
 Still being tested:
 - `--remove-all`;
 - `--defaults`;
 - the app's automatic restart after a build that needs one;
-- tapping through the app's pages and switches by hand (so far shown and driven over SSH).
+- tapping through the app's pages and switches by hand (so far shown and driven over SSH);
+- a full Build from the app that hides ⋮ menu items (the filter itself was tested with test builds).
 
 This list will be updated.
 
@@ -233,7 +251,7 @@ STOCK_IGL=path/to/stock/liblab126IGL.so.1.0 PY=path/to/venv/python \
 
 ## Recovery
 
-- Run `sh kt4-patches-1.0.0.sh --remove-all`, then restart.
+- Run `sh kt4-patches-1.1.0.sh --remove-all`, then restart.
 - **Home screen doesn't start** after the home-screen patch: the installer checks this itself, and if the home app
   doesn't come up within 30 seconds, it puts the previous file back. If you ever see Amazon's "crash recovery"
   screen, don't tap "Reset". Connect over SSH and run the `--remove-all` command above.

@@ -39,6 +39,17 @@ body.dk .key { background: #000; color: #fff; }
 body.dk #recbtn { background: #fff; color: #000; }
 body.dk #recbtn.sel { background: #000; color: #fff; }
 .yn.disabled { border-style: dotted; }
+/* ⋮ menu page: one tappable row per item, a box that is ticked when the item stays in the menu. Blocks with fixed
+   sizes and absolute positions only: the Kindle's old WebKit ignores widths on inline boxes inside -webkit-box. */
+.mopt { position: relative; min-height: 50px; padding: 6px 0 6px 52px; border-bottom: 1px solid #000; }
+.mopt:last-child { border-bottom: 0; }
+.mopt .cb { position: absolute; left: 0; top: 8px; width: 36px; height: 36px; border: 3px solid #000; border-radius: 6px; }
+.mopt .cb .tick { position: absolute; left: 10px; top: 2px; width: 10px; height: 19px; border: solid #000;
+                  border-width: 0 4px 4px 0; -webkit-transform: rotate(45deg); transform: rotate(45deg); }
+.mopt .title { font-weight: bold; font-size: 19px; line-height: 1.2; }
+.mopt .desc { font-size: 15px; line-height: 1.25; }
+.mopt .changed { font-size: 15px; font-weight: normal; font-style: italic; }
+.mlist { border-top: 1px solid #000; }
 .why { font-size: 15px; font-style: italic; margin-top: 3px; }
 .changed { font-size: 15px; font-weight: bold; margin-top: 2px; }
 
