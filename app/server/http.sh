@@ -43,7 +43,8 @@ done
 unset IFS
 secret=$(cat $A/secret 2>/dev/null)
 case "$secret" in ????????????????????????????????) ;; *) reply "403 Forbidden" "" ;; esac
-[ "$s" = "$secret" ] || reply "403 Forbidden" ""
+# a page left over from an earlier session has an old secret: tell it, so it reloads and gets the new one
+[ "$s" = "$secret" ] || reply "403 Forbidden" "kt4Denied();"
 case "$t" in ""|*[!0-9]*) reply "400 Bad Request" "" ;; esac
 
 case "$path" in

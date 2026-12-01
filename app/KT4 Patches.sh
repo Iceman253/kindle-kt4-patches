@@ -17,6 +17,15 @@ DB=/var/local/appreg.db
 
 [ -d $SRC/web ] || exit 1
 mkdir -p $A || exit 1
+
+# The Kindle keeps a closed app's page in the background and would show that old page again, with the previous
+# session's secret (so it couldn't talk to the new server). Close it first, so every start is a fresh page.
+app_pid() { for p in $(pidof mesquite); do grep -q "$APP_ID" /proc/$p/cmdline 2>/dev/null && echo $p; done; }
+if [ -n "$(app_pid)" ]; then
+    lipc-set-prop com.lab126.appmgrd stop app://$APP_ID >/dev/null 2>&1
+    n=0; while [ -n "$(app_pid)" ] && [ $n -lt 20 ]; do sleep 0.5; n=$((n + 1)); done
+    p=$(app_pid); [ -n "$p" ] && { kill $p; sleep 1; }
+fi
 # (shipped without ".sh": the Library lists every .sh file under documents/ as an item)
 for f in appd http installer; do
     d=$f; [ $f = installer ] || d=$f.sh

@@ -27,6 +27,18 @@ pick() {
     fi
 }
 
+# fingerprint INSTALLER - changes whenever anything the settings are read from changes: the installer itself, the
+# files it patches, /etc/hosts, the upstart jobs (directory: renamed or added jobs), the framework patch, KOReader's
+# plugins and patches, the direct-boot flag, dark mode, and bind mounts over the home app or kaf.jar
+FP_FILES="/app/KPPMainApp/js/KPPMainApp.js.hbc /usr/lib/libmetrics.so.1.0 /usr/lib/liblab126IGL.so.1.0 /etc/hosts
+ /etc/upstart /etc/upstart/framework /opt/amazon/ebook/lib/kaf.jar /var/local/kt4-patches/framework
+ /var/local/kt4-patches/framework/exclude-services /var/local/kt4-patches/framework/kaf.jar /mnt/us/koreader
+ /mnt/us/koreader/plugins /mnt/us/koreader/patches /mnt/us/DONT_START_FRAMEWORK"
+fingerprint() {
+    { echo "$1"; stat -c '%n %s %Y' "$1" $FP_FILES 2>/dev/null; get-dynconf-value winmgr.colorinverse.pref 2>/dev/null
+      grep -E 'KPPMainApp|kaf\.jar' /proc/mounts; } | md5sum | cut -d' ' -f1
+}
+
 case $act in
 state)
     # one settings read at a time: the installer unpacks itself into the same folder on every run, so two reads at
@@ -40,7 +52,22 @@ state)
     inst=$(pick)
     src=bundled; [ $inst = $A/latest.sh ] && src=downloaded
     # don't unpack the installer while a build is using it
-    if [ -d $LOCK ]; then out="busy=1"; else out=$(sh $inst --state 2>/dev/null); fi
+    # the settings are read once and kept in $A/state.cache, until the fingerprint changes (a build, the installer
+    # run from a terminal, a firmware or KOReader change); free space is always measured fresh
+    if [ -d $LOCK ]; then out="busy=1"
+    else
+        fp=$(fingerprint $inst)
+        if [ -f $A/state.cache ] && [ "$(head -1 $A/state.cache)" = "$fp" ]; then
+            out=$(sed 1d $A/state.cache)
+        else
+            out=$(sh $inst --state 2>/dev/null)
+            if echo "$out" | grep -q '^version='; then
+                { echo "$fp"; echo "$out"; } > $A/state.cache.tmp && mv -f $A/state.cache.tmp $A/state.cache
+            fi
+        fi
+        out="$(echo "$out" | grep -v '^free_mb=')
+free_mb=$(( $(df -k /mnt/us 2>/dev/null | awk 'NR == 2 { print $4 }') / 1024 ))"
+    fi
     printf 'kt4State({"token":"%s","source":"%s","busy":"%s"' "$tok" $src "$( [ -d $LOCK ] && echo 1 || echo 0)"
     echo "$out" | grep -E '^[a-z_]+=[A-Za-z0-9._-]*$' | grep -v '^busy=' | while IFS='=' read -r k v; do printf ',"%s":"%s"' "$k" "$v"; done
     echo '});'
@@ -50,6 +77,7 @@ build)
     trap 'rmdir $LOCK 2>/dev/null' EXIT
     LOGF=$A/build.log
     : > $LOGF
+    rm -f $A/state.cache   # read the settings again after this build
     # prog STAGE DONE RESULT
     prog() {
         {

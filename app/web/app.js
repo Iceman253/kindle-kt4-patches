@@ -311,6 +311,17 @@ function startBuild() {
     render();
     call("build", "t=" + buildTok + "&a=" + args.join(","), function () { noServer = true; building = false; render(); });
 }
+/* the server refused this page's secret: the page is from an earlier session. Reload once to get the new one. */
+var sessionReloaded = false;
+window.kt4Denied = function () {
+    if (sessionReloaded) { clearTimeout(stateTimer); noServer = true; render(); return; }
+    sessionReloaded = true;
+    var sc = document.createElement("script");   // the launcher wrote a new session.js; load it (not from the cache)
+    sc.src = "session.js?r=" + new Date().getTime();
+    sc.onload = function () { readState(); };
+    sc.onerror = function () { noServer = true; render(); };
+    document.body.appendChild(sc);
+};
 window.kt4Started = function (t) {
     if (t === "busy") buildTok = null;   // one was already running: show that one
     pollProgress();
@@ -342,6 +353,7 @@ function readState() {
         stateTries++;
         call("state", "t=" + stateTok, function () { noServer = true; render(); });
         if (stateTries < 4) stateTimer = setTimeout(ask, 20000);   // ask again if no answer (it takes a few seconds)
+        else stateTimer = setTimeout(function () { if (!(cur && cur.token === stateTok)) { noServer = true; render(); } }, 30000);
     };
     ask();
 }
@@ -382,7 +394,12 @@ $("next").onclick = function () { go(1); };
 $("build").onclick = function () { if (!building) { page = PAGES.length - 1; render(); } };
 var K0 = KK();
 if (K0 && K0.appmgr) {
-    K0.appmgr.ongo = function () { chrome(); if (!building) { cur = null; render(); readState(); } };
+    /* shown again: always start over at the first page, with the picks set to what is installed (settings come from
+       the server's cache, so this is quick) */
+    K0.appmgr.ongo = function () {
+        chrome();
+        if (!building) { cur = null; want = {}; page = 0; recPicked = false; beforeRec = null; render(); readState(); }
+    };
     K0.appmgr.onleave = function () { clearTimeout(stateTimer); };
 }
 chrome();
