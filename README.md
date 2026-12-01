@@ -28,7 +28,7 @@ home screen plugin for KOReader. One installer script runs on the Kindle and ask
 
 The **KT4 Patches** app lists every change as a Yes / No switch with an explanation, and has a **Build** button.
 
-1. Download `kt4-patches-app-1.1.0.zip` from [Releases](../../releases).
+1. Download `kt4-patches-app-1.1.5.zip` from [Releases](../../releases).
 2. Unzip it onto the Kindle's USB storage (the folder that has `documents` in it). That adds
    `documents/KT4 Patches.sh` and the folder `documents/kt4patches`.
 3. On the Kindle, open the Library and tap **KT4 Patches**. (Your jailbreak runs `.sh` items in the Library as
@@ -54,11 +54,11 @@ same installer as below, run with `--apply`.
 
 ## Install from a terminal
 
-1. Download `kt4-patches-1.1.0.sh` from [Releases](../../releases).
+1. Download `kt4-patches-1.1.5.sh` from [Releases](../../releases).
 2. Copy it to the Kindle's USB storage, next to the `documents` folder (that is `/mnt/us` on the Kindle).
 3. Open a root shell on the Kindle (kterm, or SSH) and run:
    ```sh
-   sh /mnt/us/kt4-patches-1.1.0.sh
+   sh /mnt/us/kt4-patches-1.1.5.sh
    ```
 4. Answer the questions. Press Enter to take the answer in capitals.
 
@@ -66,11 +66,11 @@ Other ways to run it:
 
 | Command | What it does |
 |---|---|
-| `sh kt4-patches-1.1.0.sh --status` | Shows what is installed. Changes nothing. |
-| `sh kt4-patches-1.1.0.sh --defaults` | No questions; takes the recommended answers. |
-| `sh kt4-patches-1.1.0.sh --remove-all` | Puts every file it changed back to stock. |
-| `sh kt4-patches-1.1.0.sh --state` | The current settings as `key=value` lines (used by the app). |
-| `sh kt4-patches-1.1.0.sh --apply KEY=y\|n ...` | No questions; the given answers (used by the app). Keys: `home bar library store metrics framework trim goodreads audible dark koplugin konight koboot kofix nobackup`, and for the ⋮ menu (`y` = hide the item): `menu_lists menu_goodreads menu_kids menu_browser menu_household menu_settings menu_legal menu_collection`. A key left out keeps its current setting (except `kofix`, which is `y` unless given as `n`). |
+| `sh kt4-patches-1.1.5.sh --status` | Shows what is installed. Changes nothing. |
+| `sh kt4-patches-1.1.5.sh --defaults` | No questions; takes the recommended answers. |
+| `sh kt4-patches-1.1.5.sh --remove-all` | Puts every file it changed back to stock. |
+| `sh kt4-patches-1.1.5.sh --state` | The current settings as `key=value` lines (used by the app). |
+| `sh kt4-patches-1.1.5.sh --apply KEY=y\|n ...` | No questions; the given answers (used by the app). Keys: `home bar library store metrics framework trim goodreads audible dark koplugin konight koboot kofix nobackup`, and for the ⋮ menu (`y` = hide the item): `menu_lists menu_goodreads menu_kids menu_browser menu_household menu_settings menu_legal menu_collection`. A key left out gets the same answer as pressing Enter at that question: for something not installed yet that is usually the recommended answer, not "leave as it is". To keep a setting, give its current value (`--state` lists them); the app always sends every key. `kofix` is `y` unless given as `n`. |
 
 Before it changes anything, the script saves every file it may touch to
 `/mnt/us/kt4-patches-backups/before-DATE.tar.gz` (the last 5 are kept). If the USB storage doesn't have enough
@@ -201,6 +201,11 @@ All on the maintainer's Kindle 10th generation (2019, KT4), firmware 5.18.1.1.1,
 - **The ⋮ menu (1.1.0, 2026-12-01):** each item was hidden on the Kindle, one at a time and all at once (the menu
   then shows nothing), and Web Browser alone. The installer read the slot bytes back
   correctly, and its read/write helpers were checked with the Kindle's own busybox.
+- **App fixes (1.1.5, 2026-12-01):** reopening the app starts on a fresh first page and reads the settings (before,
+  it could hang on "Reading the Kindle's current settings…"). The cached settings were updated step by step during a
+  build that changed three settings and restarted, and afterwards matched the Kindle's real settings exactly.
+  Swipe-scrolling a long page was tested in a desktop browser at the Kindle's screen size, not yet by hand on the
+  Kindle.
 
 Still being tested:
 - `--remove-all`;
@@ -251,7 +256,7 @@ STOCK_IGL=path/to/stock/liblab126IGL.so.1.0 PY=path/to/venv/python \
 
 ## Recovery
 
-- Run `sh kt4-patches-1.1.0.sh --remove-all`, then restart.
+- Run `sh kt4-patches-1.1.5.sh --remove-all`, then restart.
 - **Home screen doesn't start** after the home-screen patch: the installer checks this itself, and if the home app
   doesn't come up within 30 seconds, it puts the previous file back. If you ever see Amazon's "crash recovery"
   screen, don't tap "Reset". Connect over SSH and run the `--remove-all` command above.

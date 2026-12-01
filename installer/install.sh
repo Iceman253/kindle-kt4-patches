@@ -20,7 +20,7 @@
 #
 # The home-screen patches build on KPP_Patch by Sighery and notmarek: https://github.com/KindleModding/KPP_Patch
 set -u
-VERSION=1.1.0
+VERSION=1.1.5
 P=$(cd "$(dirname "$0")" && pwd)
 S=/var/local/kt4-patches
 B=$S/backup
@@ -619,6 +619,50 @@ webapp_repair() {
     CHANGED=1
 }
 
+# state_keys SECTION: that section's settings as key=value lines, read back from the Kindle itself (not from the
+# answers given). --state prints every section; --apply with KT4P_MARKERS=1 (the app) prints each section as
+# "KT4P_APPLIED key=value" lines once its step has finished, so the app's copy of the settings follows what is
+# actually installed, one step at a time.
+SECTIONS="home metrics framework services dark koreader"
+yn() { if "$@"; then echo y; else echo n; fi; }
+state_keys() {
+    case $1 in
+    home)
+        st=$(home_state)
+        case $st in unknown|overlay) echo "home_ok=0"; echo "home=n" ;;
+            stock) echo "home_ok=1"; echo "home=n"; echo "bar=y"; echo "library=y"; echo "store=y" ;;
+            *) echo "home_ok=1"; echo "home=y"
+               echo "library=$(home_bit $st 1)"; echo "bar=$(home_bit $st 2)"; echo "store=$(home_bit $st 3)" ;;
+        esac
+        hidden=""; case $st in unknown|overlay|stock) ;; *) hidden=" $(menu_hidden $HOME_F $st)" ;; esac
+        for k in $MENU_KEYS; do case "$hidden " in *" $k "*) echo "$k=y" ;; *) echo "$k=n" ;; esac; done ;;
+    metrics)
+        st=$(metrics_state); echo "metrics_ok=$( [ $st = unknown ] && echo 0 || echo 1)"; echo "metrics=$( [ $st = on ] && echo y || echo n)" ;;
+    framework)
+        if [ "$(framework_state)" = on ]; then echo "framework_ok=1"; echo "framework=y"
+        else echo "framework_ok=$(framework_compatible && echo 1 || echo 0)"; echo "framework=n"; fi
+        echo "trim=$(yn [ -s $FWK/exclude-services ])" ;;
+    services)
+        echo "goodreads=$(hosts_has goodreads && echo n || echo y)"
+        echo "audible=$(hosts_has audible && echo n || echo y)" ;;
+    dark)
+        m=$(md5 $DM_F)
+        if [ "$m" = $DM_NEW ] || [ -f $DM_CONF ]; then echo "darkfix_ok=1"; echo "darkfix=y"
+        elif [ "$m" = $DM_STOCK ]; then echo "darkfix_ok=1"; echo "darkfix=n"
+        else echo "darkfix_ok=0"; echo "darkfix=n"; fi
+        echo "dark=$(yn dark_on)" ;;
+    koreader)
+        echo "koreader=$(yn [ -d /mnt/us/koreader/plugins ])"
+        echo "kofix=$(yn kofix_on)"
+        echo "koplugin=$(yn [ -d $KO_DIR ])"
+        echo "konight=$(yn [ -f $KO_NIGHT ])"
+        echo "koboot=$(yn [ -f $KOB_CONF ])"
+        echo "koboot_conflict=$( [ ! -f $KOB_CONF ] && [ -f /etc/upstart/kor.conf ] && echo 1 || echo 0)" ;;
+    esac
+}
+home_bit() { [ "$(echo $1 | cut -c$2)" = 1 ] && echo y || echo n; }
+applied() { [ $MODE = apply ] && [ "$KT4P_MARKERS" = 1 ] || return 0; state_keys $1 | sed 's/^/KT4P_APPLIED /'; }
+
 # ---------------------------------------------------------------------------------------------------------------
 [ "$(id -u)" = 0 ] || { echo "Run this as root."; exit 1; }
 grep -q "^Kindle 5\.18\.1\.1\.1 " /etc/prettyversion.txt 2>/dev/null || {
@@ -646,34 +690,8 @@ if [ $MODE = status ]; then
 fi
 
 if [ $MODE = state ]; then
-    yn() { if "$@"; then echo y; else echo n; fi; }
     echo "version=$VERSION"
-    st=$(home_state)
-    case $st in unknown|overlay) echo "home_ok=0"; echo "home=n" ;;
-        stock) echo "home_ok=1"; echo "home=n"; echo "bar=y"; echo "library=y"; echo "store=y" ;;
-        *) echo "home_ok=1"; echo "home=y"
-           b() { [ "$(echo $st | cut -c$1)" = 1 ] && echo y || echo n; }
-           echo "library=$(b 1)"; echo "bar=$(b 2)"; echo "store=$(b 3)" ;;
-    esac
-    hidden=""; case $st in unknown|overlay|stock) ;; *) hidden=" $(menu_hidden $HOME_F $st)" ;; esac
-    for k in $MENU_KEYS; do case "$hidden " in *" $k "*) echo "$k=y" ;; *) echo "$k=n" ;; esac; done
-    st=$(metrics_state); echo "metrics_ok=$( [ $st = unknown ] && echo 0 || echo 1)"; echo "metrics=$( [ $st = on ] && echo y || echo n)"
-    if [ "$(framework_state)" = on ]; then echo "framework_ok=1"; echo "framework=y"
-    else echo "framework_ok=$(framework_compatible && echo 1 || echo 0)"; echo "framework=n"; fi
-    echo "trim=$(yn [ -s $FWK/exclude-services ])"
-    echo "goodreads=$(hosts_has goodreads && echo n || echo y)"
-    echo "audible=$(hosts_has audible && echo n || echo y)"
-    m=$(md5 $DM_F)
-    if [ "$m" = $DM_NEW ] || [ -f $DM_CONF ]; then echo "darkfix_ok=1"; echo "darkfix=y"
-    elif [ "$m" = $DM_STOCK ]; then echo "darkfix_ok=1"; echo "darkfix=n"
-    else echo "darkfix_ok=0"; echo "darkfix=n"; fi
-    echo "dark=$(yn dark_on)"
-    echo "koreader=$(yn [ -d /mnt/us/koreader/plugins ])"
-    echo "kofix=$(yn kofix_on)"
-    echo "koplugin=$(yn [ -d $KO_DIR ])"
-    echo "konight=$(yn [ -f $KO_NIGHT ])"
-    echo "koboot=$(yn [ -f $KOB_CONF ])"
-    echo "koboot_conflict=$( [ ! -f $KOB_CONF ] && [ -f /etc/upstart/kor.conf ] && echo 1 || echo 0)"
+    for sec in $SECTIONS; do state_keys $sec; done
     echo "free_mb=$(( $(df -k /mnt/us 2>/dev/null | awk 'NR == 2 { print $4 }') / 1024 ))"
     exit 0
 fi
@@ -683,12 +701,12 @@ say "=== kt4-patches $VERSION, $(date '+%F %T') ($MODE) ==="
 [ $MODE = remove ] && say "Putting everything back to stock."
 [ $MODE = ask ] && say "Press Enter to take the answer in capitals."
 snapshot
-home_menu
-metrics_menu
-framework_menu
-services_menu
-darkmode_menu
-koreader_menu
+home_menu;      applied home
+metrics_menu;   applied metrics
+framework_menu; applied framework
+services_menu;  applied services
+darkmode_menu;  applied dark
+koreader_menu;  applied koreader
 webapp_repair
 rootro
 say ""

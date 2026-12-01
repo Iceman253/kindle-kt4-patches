@@ -34,9 +34,19 @@ FP_FILES="/app/KPPMainApp/js/KPPMainApp.js.hbc /usr/lib/libmetrics.so.1.0 /usr/l
  /etc/upstart /etc/upstart/framework /opt/amazon/ebook/lib/kaf.jar /var/local/kt4-patches/framework
  /var/local/kt4-patches/framework/exclude-services /var/local/kt4-patches/framework/kaf.jar /mnt/us/koreader
  /mnt/us/koreader/plugins /mnt/us/koreader/patches /mnt/us/DONT_START_FRAMEWORK"
-fingerprint() {
-    { echo "$1"; stat -c '%n %s %Y' "$1" $FP_FILES 2>/dev/null; get-dynconf-value winmgr.colorinverse.pref 2>/dev/null
+fingerprint() {   # the installer by content: the launcher copies it afresh on every start
+    { echo "$1"; md5sum < "$1"; stat -c '%n %s %Y' $FP_FILES 2>/dev/null; get-dynconf-value winmgr.colorinverse.pref 2>/dev/null
       grep -E 'KPPMainApp|kaf\.jar' /proc/mounts; } | md5sum | cut -d' ' -f1
+}
+
+# cache_check INSTALLER: drop the cached settings unless they still match the Kindle
+cache_check() { [ -f $A/state.cache ] && [ "$(head -1 $A/state.cache)" != "$(fingerprint $1)" ] && rm -f $A/state.cache; }
+# cache_set INSTALLER key=value: one setting changed, as the installer read it back after applying it. Only an
+# existing, still-valid cache is updated (a partial one would show wrong settings for the rest).
+cache_set() {
+    [ -f $A/state.cache ] || return 0
+    k=${2%%=*}
+    { fingerprint $1; sed 1d $A/state.cache | grep -v "^$k=" ; echo "$2"; } > $A/state.cache.tmp && mv -f $A/state.cache.tmp $A/state.cache
 }
 
 case $act in
@@ -77,7 +87,7 @@ build)
     trap 'rmdir $LOCK 2>/dev/null' EXIT
     LOGF=$A/build.log
     : > $LOGF
-    rm -f $A/state.cache   # read the settings again after this build
+    cache_check $(pick)   # the cached settings must be right before the build changes them one by one
     # prog STAGE DONE RESULT
     prog() {
         {
@@ -91,20 +101,31 @@ build)
     log "Getting the latest version from GitHub..."
     rm -f $A/dl.sh
     if curl -fsSL --connect-timeout 20 --max-time 180 -o $A/dl.sh "$URL" 2>/dev/null && valid $A/dl.sh; then
-        mv -f $A/dl.sh $A/latest.sh
+        if cmp -s $A/dl.sh $A/latest.sh; then rm -f $A/dl.sh; else mv -f $A/dl.sh $A/latest.sh; fi
         log "Downloaded version $(ver_of $A/latest.sh)."
     else
         rm -f $A/dl.sh
         log "Couldn't download it (no Wi-Fi, or no release yet). Using the version that came with the app."
     fi
     inst=$(pick)
+    # a different installer may read the settings differently: then they are read afresh after the build
+    [ -f $A/state.cache ] && [ "$(head -1 $A/state.cache)" != "$(fingerprint $inst)" ] && rm -f $A/state.cache
     log "Installer version $(ver_of $inst)."
     log ""
     prog install 0 ""
-    sh $inst --apply "$@" >> $LOGF 2>&1 &
+    # The installer reports each section's settings (KT4P_APPLIED key=value) only after that step has finished;
+    # each one goes into the cache right then. Everything else goes to the log.
+    rm -f $A/build.rc
+    ( { KT4P_MARKERS=1 sh $inst --apply "$@" 2>&1; echo "KT4P_RC $?"; } | while IFS= read -r l; do
+        case "$l" in
+            "KT4P_APPLIED "*) cache_set $inst "${l#KT4P_APPLIED }" ;;
+            "KT4P_RC "*) echo "${l#KT4P_RC }" > $A/build.rc ;;
+            *) printf '%s\n' "$l" >> $LOGF ;;
+        esac
+    done ) &
     pid=$!
     while kill -0 $pid 2>/dev/null; do prog install 0 ""; sleep 2; done
-    wait $pid; rc=$?
+    wait $pid; rc=$(cat $A/build.rc 2>/dev/null); rc=${rc:-1}
     res=$(sed -n 's/^KT4P_RESULT //p' $LOGF | tail -1)
     case "$rc:$res" in
         *nospace*) prog done 1 nospace ;;
@@ -113,7 +134,7 @@ build)
             sleep 12; sync; reboot ;;
         0:*changed=0*) prog done 1 nochange ;;
         0:*) prog done 1 ok ;;
-        *) prog done 1 error ;;
+        *) rm -f $A/state.cache; prog done 1 error ;;   # read everything afresh after a failed build
     esac
     ;;
 esac
