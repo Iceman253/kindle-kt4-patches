@@ -263,10 +263,14 @@ function buildHtml() {
     h += '<button id="bigbtn" onclick="startBuild()">' + (rs ? "Build and restart" : "Build") + "</button>";
     return h;
 }
+var shownPage = -1;
+function onPage() { var d = $("pages").childNodes; return d.length > page ? d[page] : null; }
 function render() {
-    var c = $("pages"), h = "";
+    var c = $("pages"), h = "", old = onPage(), keep = old && shownPage === page ? old.scrollTop : 0;
     for (var i = 0; i < PAGES.length; i++) h += '<div class="page' + (i === page ? " on" : "") + '">' + pageHtml(PAGES[i]) + "</div>";
     c.innerHTML = h;
+    var now = onPage(); if (now) now.scrollTop = keep;   // same page: stay where it was scrolled to; a new page starts at the top
+    shownPage = page;
     $("pageno").innerHTML = (page + 1) + " / " + PAGES.length;
     $("back").className = "navbtn" + (page === 0 || building ? " hidden" : "");
     $("next").className = "navbtn" + (page === PAGES.length - 1 || building ? " hidden" : "");
@@ -392,6 +396,24 @@ function chrome() {
 $("back").onclick = function () { go(-1); };
 $("next").onclick = function () { go(1); };
 $("build").onclick = function () { if (!building) { page = PAGES.length - 1; render(); } };
+/* A page longer than the screen scrolls with a swipe. Done here rather than left to the browser: the Kindle's old
+   WebKit doesn't reliably scroll a box (rather than the whole page) by touch. A tap that doesn't move still taps. */
+(function () {
+    var box = null, y0 = 0, top0 = 0, moved = false;
+    document.addEventListener("touchstart", function (e) {
+        box = onPage();
+        if (!box || box.scrollHeight <= box.clientHeight || !e.touches.length) { box = null; return; }
+        y0 = e.touches[0].clientY; top0 = box.scrollTop; moved = false;
+    }, false);
+    document.addEventListener("touchmove", function (e) {
+        if (!box || !e.touches.length) return;
+        var dy = e.touches[0].clientY - y0;
+        if (!moved && Math.abs(dy) < 12) return;
+        moved = true; e.preventDefault();
+        box.scrollTop = top0 - dy;
+    }, false);
+})();
+
 var K0 = KK();
 if (K0 && K0.appmgr) {
     /* shown again: always start over at the first page, with the picks set to what is installed (settings come from
