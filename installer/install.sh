@@ -54,7 +54,8 @@ say() { echo "$*"; case $MODE in status|state) ;; *) echo "$*" >> $LOG ;; esac; 
 RW=0
 rootrw() { [ $RW = 1 ] && return 0; mntroot rw >/dev/null 2>&1 || mount -o remount,rw / || die "cannot make / writable"; RW=1; }
 rootro() { [ $RW = 1 ] || return 0; sync; mntroot ro >/dev/null 2>&1 || mount -o remount,ro / 2>/dev/null; RW=0; }
-die() { say "ERROR: $*"; rootro; exit 1; }
+HOME_STOPPED=0   # 1 while this has the home screen app stopped: an error starts it again
+die() { say "ERROR: $*"; rootro; [ $HOME_STOPPED = 1 ] && start kppmainapp >/dev/null 2>&1; exit 1; }
 md5() { [ -f "$1" ] && md5sum < "$1" | cut -d' ' -f1; }
 trap rootro EXIT
 
@@ -146,6 +147,8 @@ poke() {
     printf "$o" | dd of="$1" bs=1 seek=$2 conv=notrunc 2>/dev/null
     [ "$(peek "$1" $2 $3)" = "$4" ] || die "could not write $1 at $2"
 }
+# words ... - the words sorted, one line (to compare sets of ⋮ menu keys: the map lists them in a different order)
+words() { for w in "$@"; do echo "$w"; done | sort | tr '\n' ' '; }
 # menu_hidden FILE VARIANT - the hidden ⋮ menu items, as "key key ..."
 menu_hidden() {
     grep "^$2 " "$MENU_MAP" | while read -r _ _ k off n on _; do [ "$(peek "$1" $off $n)" = "$on" ] && printf '%s ' $k; done
@@ -208,13 +211,11 @@ home_menu() {
     else
         want=stock; hide=""; cur_hidden=""
     fi
-    [ "$want" = "$st" ] && [ "$(echo $hide)" = "$(echo $cur_hidden)" ] && { say "   unchanged"; return; }
+    [ "$want" = "$st" ] && [ "$(words $hide)" = "$(words $cur_hidden)" ] && { say "   unchanged"; return; }
     running=0; initctl status kppmainapp 2>/dev/null | grep -q running && running=1
     cp $HOME_F $S/home-previous.hbc || die "cannot save the current home app file"
-    stop kppmainapp >/dev/null 2>&1
-    if [ $want = stock ]; then
-        unpatch_file $HOME_F KPPMainApp.js.hbc $HOME_STOCK
-    else
+    # the new file is built and checked first, while the home screen keeps running; it is only stopped to swap files
+    if [ $want != stock ]; then
         src=$(save_stock $HOME_F KPPMainApp.js.hbc $HOME_STOCK)
         [ -n "$src" ] || die "no stock copy of $HOME_F"
         lua "$P/kdelta.lua" "$src" "$P/home/home-$want.ktd" $S/KPPMainApp.js.hbc.new || die "could not build the patched home app"
@@ -223,8 +224,13 @@ home_menu() {
         for k in $hide; do
             grep "^$want [0-9]* $k " "$MENU_MAP" | { read -r _ _ _ off n on _ && poke $S/KPPMainApp.js.hbc.new $off $n $on; }
         done
-        [ "$(echo $(menu_hidden $S/KPPMainApp.js.hbc.new $want))" = "$(echo $hide)" ] \
+        [ "$(words $(menu_hidden $S/KPPMainApp.js.hbc.new $want))" = "$(words $hide)" ] \
             || { rm -f $S/KPPMainApp.js.hbc.new; die "could not set the ⋮ menu items"; }
+    fi
+    stop kppmainapp >/dev/null 2>&1; HOME_STOPPED=$running
+    if [ $want = stock ]; then
+        unpatch_file $HOME_F KPPMainApp.js.hbc $HOME_STOCK
+    else
         put $S/KPPMainApp.js.hbc.new $HOME_F; rm -f $S/KPPMainApp.js.hbc.new
     fi
     rootro
@@ -241,6 +247,7 @@ home_menu() {
             die "home screen patch failed (previous state restored)"
         fi
     fi
+    HOME_STOPPED=0
     rm -f $S/home-previous.hbc
     say "   now: $(home_describe $(home_state))"; CHANGED=1
 }
