@@ -315,17 +315,8 @@ function startBuild() {
     render();
     call("build", "t=" + buildTok + "&a=" + args.join(","), function () { noServer = true; building = false; render(); });
 }
-/* the server refused this page's secret: the page is from an earlier session. Reload once to get the new one. */
-var sessionReloaded = false;
-window.kt4Denied = function () {
-    if (sessionReloaded) { clearTimeout(stateTimer); noServer = true; render(); return; }
-    sessionReloaded = true;
-    var sc = document.createElement("script");   // the launcher wrote a new session.js; load it (not from the cache)
-    sc.src = "session.js?r=" + new Date().getTime();
-    sc.onload = function () { readState(); };
-    sc.onerror = function () { noServer = true; render(); };
-    document.body.appendChild(sc);
-};
+/* the server refused this page's secret (it shouldn't happen: the launcher keeps the secret while the page lives) */
+window.kt4Denied = function () { clearTimeout(stateTimer); noServer = true; render(); };
 window.kt4Started = function (t) {
     if (t === "busy") buildTok = null;   // one was already running: show that one
     pollProgress();
