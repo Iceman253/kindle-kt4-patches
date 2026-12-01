@@ -141,7 +141,6 @@ function optHtml(k, sub) {
     h += '<button class="' + (v === "n" ? "sel" : "") + '" onclick="pick(\'' + k + '\',\'n\')">' + (v === "n" ? CHK : "") + "No</button></div></div>";
     h += '<div class="desc">' + esc(OPTS[k].d) + "</div>";
     if (why) h += '<div class="why">' + esc(why) + "</div>";
-    else if (cur && cur[k] !== undefined && want[k] !== cur[k]) h += '<div class="changed">Changed: now ' + (cur[k] === "y" ? "Yes" : "No") + ", will be " + (v === "y" ? "Yes" : "No") + "</div>";
     return h + "</div>";
 }
 function pageHtml(id) {
@@ -213,9 +212,7 @@ function pageHtml(id) {
 function menuHtml(k) {   // a checkbox row; want[k] === "y" means hidden
     var shownNow = want[k] !== "y";
     var h = '<div class="mopt" onclick="toggleMenu(\'' + k + '\')"><div class="cb">' + (shownNow ? '<div class="tick"></div>' : "") + "</div>" +
-            '<div class="title">' + esc(OPTS[k].t) +
-            (cur && cur[k] !== undefined && want[k] !== cur[k] ? ' <span class="changed">(changed: will be ' + (shownNow ? "shown" : "hidden") + ")</span>" : "") +
-            '</div><div class="desc">' + esc(OPTS[k].d) + "</div>";
+            '<div class="title">' + esc(OPTS[k].t) + '</div><div class="desc">' + esc(OPTS[k].d) + "</div>";
     return h + "</div>";
 }
 function titleOf(id) {
