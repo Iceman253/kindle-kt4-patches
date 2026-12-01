@@ -74,5 +74,25 @@ INSERT OR REPLACE INTO properties(handlerId,name,value) VALUES('$APP_ID','comman
 INSERT OR REPLACE INTO properties(handlerId,name,value) VALUES('$APP_ID','supportedOrientation','U');
 EOF
 
-nohup lipc-set-prop com.lab126.appmgrd start app://$APP_ID >/dev/null 2>&1 &
+# Open the app. The Library's script launcher makes the Kindle send a "back" up to about 2 seconds after it starts,
+# which closes an app opened before then (the tile then stays on "Opening"): so wait 3 seconds, and keep watching.
+(
+    sleep 3
+    lipc-set-prop com.lab126.appmgrd start app://$APP_ID
+    # If it doesn't stay in front (a late "back" from the launcher), bring it to the front again: until it has been
+    # the active app for 3 seconds in a row, at most 4 more times, within about 20 seconds. After that it is left
+    # alone, so closing the app later works as usual.
+    ok=0; tries=0; n=0
+    while [ $ok -lt 3 ] && [ $n -lt 40 ]; do
+        sleep 0.5; n=$((n + 1))
+        if [ "$(lipc-get-prop com.lab126.appmgrd activeApp 2>/dev/null)" = "$APP_ID" ]; then
+            [ $((n % 2)) = 0 ] && ok=$((ok + 1))
+        else
+            ok=0
+            if [ $((n % 4)) = 0 ] && [ $tries -lt 4 ]; then
+                tries=$((tries + 1)); lipc-set-prop com.lab126.appmgrd start app://$APP_ID
+            fi
+        fi
+    done
+) </dev/null >/dev/null 2>&1 &
 exit 0
