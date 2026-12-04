@@ -518,6 +518,7 @@ function HomeView:clockText()
 end
 
 function HomeView:paintStatus(bb)
+    if self:asleep() then return end -- asleep: leave the bar blank (paintTo already painted it white)
     local L, s = self.L, self.s
     local W = self.dimen.w
     local f = face(false, s(17))
@@ -1391,10 +1392,9 @@ function HomeView:scheduleWifi()
 end
 
 function HomeView:refreshStatus()
+    if self:asleep() then return end -- no clock/battery/Wi-Fi repaints over the sleep screen
     self:updateStatus()
-    UIManager:setDirty(self.fm, function()
-        return "ui", Geom:new{ x = 0, y = 0, w = self.dimen.w, h = self.L.status_h }
-    end)
+    self:statusDirty()
 end
 
 function HomeView:scheduleClock()
@@ -1409,8 +1409,31 @@ function HomeView:scheduleClock()
     UIManager:scheduleIn(60 - (os.time() % 60) + 1, self._clock_task)
 end
 
+-- Asleep, or the sleep screen is still up (a lock-screen plugin such as ScreenLock PIN keeps it up after waking
+-- until the PIN is entered): no status bar drawn over it.
+function HomeView:asleep()
+    return self.suspended or Device.screen_saver_mode or Device.screen_saver_lock or false
+end
+
+function HomeView:statusDirty()
+    UIManager:setDirty(self.fm, function()
+        return "ui", Geom:new{ x = 0, y = 0, w = self.dimen.w, h = self.L.status_h }
+    end)
+end
+
+-- Going to sleep: stop the clock and Wi-Fi timers and blank the status bar. Under a full-screen sleep screen
+-- nothing is painted; with "Leave screen as is" the home screen stays up, without the bar.
+function HomeView:onSuspend()
+    if self.closed then return end
+    self.suspended = true
+    if self._clock_task then UIManager:unschedule(self._clock_task) end
+    if self._wifi_task then UIManager:unschedule(self._wifi_task) end
+    self:statusDirty()
+end
+
 function HomeView:onResume()
     if self.closed then return end
+    self.suspended = false
     self:refreshStatus()
     self:scheduleClock()
     self:scheduleWifi()
